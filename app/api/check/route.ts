@@ -1,6 +1,15 @@
 import * as db from "@/lib/db";
 import { BadRequest, isId, jsonError, parseSettings, readJson } from "@/lib/api";
-import { createChunker, createPipeline, quoteKey, summarizeMessage, verifyClaim } from "@/lib/factcheck";
+import {
+  checkContext,
+  createChunker,
+  createPipeline,
+  focusQuestion,
+  quoteKey,
+  summarizeMessage,
+  userQuestions,
+  verifyClaim,
+} from "@/lib/factcheck";
 import { llmFromRequest, MissingKeyError } from "@/lib/llm";
 import { ndjsonResponse } from "@/lib/ndjson";
 import { holdChat, parseChat, releaseChat } from "@/lib/session";
@@ -47,7 +56,9 @@ export async function POST(req: Request) {
   const chatId = payload.chat.id;
   const messageId = target.id;
   const text = target.content;
-  const question = payload.messages.filter((m) => m.role === "user" && m.createdAt <= target.createdAt).pop()?.content ?? "";
+  // What the user had asked by the time of this answer (their own messages, not correction requests).
+  const questions = userQuestions(payload.messages.filter((m) => m.createdAt <= target.createdAt));
+  const question = questions[questions.length - 1] ?? "";
 
   return ndjsonResponse(
     ({ send, reportOnce }) => runStoppable(chatId, async () => {
@@ -58,9 +69,10 @@ export async function POST(req: Request) {
       const existing = db.listClaims({ chatId, messageId });
       const failed = existing.filter((c) => c.status === "error");
       const work: Promise<unknown>[] = [];
+      const focus = focusQuestion({ llm, model: settings.checkerModel, messageId, questions });
 
       // Claims whose own check failed: verify them again.
-      const context = `User asked: ${question}\n\nAssistant replied (excerpt): ${text.slice(0, 4000)}`;
+      const context = checkContext({ question, focus: await focus, excerpt: text.slice(0, 4000) });
       for (const c of failed) {
         send({ type: "claim", claim: { ...c, status: "verifying", error: null } });
         work.push(
@@ -86,6 +98,7 @@ export async function POST(req: Request) {
           chatId,
           messageId,
           userQuestion: question,
+          userFocus: focus,
           emit: (claim) => send({ type: "claim", claim }),
           onExtracting: (active) => send({ type: "extracting", messageId, active }),
           onError: report,

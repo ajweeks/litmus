@@ -176,6 +176,14 @@ export const anthropic = {
       response: anthropic.json(message([textBlock(text)])),
     };
   },
+  /** Working out what the user wants to know, on a follow-up question. */
+  focus(text: string): CassetteEntry {
+    return {
+      route: "anthropic focus",
+      match: (req) => isMessages(req) && systemOf(req).startsWith("You help an automated fact-checker understand"),
+      response: anthropic.json(message([textBlock(text)])),
+    };
+  },
   title(text: string): CassetteEntry {
     return {
       route: "anthropic title",

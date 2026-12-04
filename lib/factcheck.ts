@@ -15,7 +15,7 @@ import { verifyQuote } from "./sources";
 import { stopOptions } from "./stop";
 import { locate } from "./text";
 import { triageClaim, triageProvider } from "./triage";
-import type { Claim, Importance, Strictness } from "./types";
+import type { ChatMessage, Claim, Importance, Strictness } from "./types";
 import { isNotableProblem, isReusable, VOLATILITY_TTL_MS } from "./types";
 
 /** Calls take an Llm; the evals pass a bare Anthropic client instead. Prompts default to litmus's own. */
@@ -69,6 +69,8 @@ export interface ExtractArgs extends WithLlm {
   chatId: string;
   messageId: string;
   userQuestion: string;
+  /** What the user wants to know, standalone (`focusQuestion`); `userQuestion` stands in if absent. */
+  userFocus?: string;
   replySoFar: string;
   passage: string;
   /** Offset of `passage` within the full message text. */
@@ -87,7 +89,13 @@ export async function extractClaims(a: ExtractArgs): Promise<Claim[]> {
 
   const P = withPrompts(a.prompts);
   const system = P.extractorSystem(a.strictness);
-  const user = P.extractorUser({ userQuestion: a.userQuestion, replySoFar: a.replySoFar, passage: a.passage, known });
+  const user = P.extractorUser({
+    userQuestion: a.userQuestion,
+    userFocus: a.userFocus,
+    replySoFar: a.replySoFar,
+    passage: a.passage,
+    known,
+  });
   let items: z.infer<typeof ExtractionSchema>["claims"];
   let usage: { input: number; output: number; cost: number };
   if (providerOf(a.model) === "anthropic") {
@@ -578,6 +586,11 @@ export function createPipeline(opts: {
   chatId: string;
   messageId: string;
   userQuestion: string;
+  /**
+   * What the user wants to know (`focusQuestion`). A promise so the reply can start streaming while
+   * it's worked out; extraction waits for it. `userQuestion` stands in if absent.
+   */
+  userFocus?: string | Promise<string>;
   emit: (claim: Claim) => void;
   /** Called with the number of passages currently being scanned for claims. */
   onExtracting?: (active: number) => void;
@@ -600,9 +613,11 @@ export function createPipeline(opts: {
     tasks.push(
       (async () => {
         let claims: Claim[];
+        let focus: string;
         setExtracting(1);
         try {
-          claims = await extractClaims({ ...opts, passage, passageOffset, replySoFar });
+          focus = (await opts.userFocus) || opts.userQuestion;
+          claims = await extractClaims({ ...opts, userFocus: focus, passage, passageOffset, replySoFar });
         } catch (err) {
           console.error("extraction failed:", describeError(err));
           opts.onError?.(`Couldn't pull claims out of this answer. ${describeError(err)}`);
@@ -619,9 +634,9 @@ export function createPipeline(opts: {
           if (prior) opts.emit(copyVerdict(c, prior));
           else fresh.push(c);
         }
-        const toCheck = await triage(opts.triage, fresh, opts.userQuestion, opts.emit, opts.llm, opts.onError);
+        const toCheck = await triage(opts.triage, fresh, focus, opts.emit, opts.llm, opts.onError);
 
-        const context = `User asked: ${opts.userQuestion}\n\nAssistant replied (excerpt): ${passage}`;
+        const context = checkContext({ question: opts.userQuestion, focus, excerpt: passage });
         await Promise.all(
           toCheck.map((c) =>
             limit(() => {
@@ -693,6 +708,53 @@ export function createChunker(minChars = 600) {
       return range;
     },
   };
+}
+
+// ---------- what the user is asking ----------
+
+/** The user's own messages, oldest first: what they typed, not the automatic correction requests. */
+export const userQuestions = (messages: Pick<ChatMessage, "role" | "kind" | "content">[]): string[] =>
+  messages.filter((m) => m.role === "user" && m.kind === "normal" && m.content.trim()).map((m) => m.content.trim());
+
+/** How many of the user's latest messages `focusQuestion` reads, and how much of each. */
+const FOCUS_MESSAGES = 6;
+const FOCUS_CHARS = 1500;
+
+/**
+ * What the user wants to know now, as standalone sentences, so the checkers can tell which claims
+ * matter and resolve follow-ups like "what about the second one?". A first question is its own
+ * answer; later ones take one short call to the checker model, recorded against `messageId`. If
+ * that fails, the recent questions are quoted instead.
+ */
+export async function focusQuestion(
+  opts: WithLlm & { model: string; messageId: string; questions: string[] },
+): Promise<string> {
+  const recent = opts.questions.slice(-FOCUS_MESSAGES).map((q) => q.slice(0, FOCUS_CHARS));
+  if (recent.length <= 1) return recent[0] ?? "";
+  const fallback = `Earlier, the user asked:\n${recent.slice(0, -1).map((q) => `- ${q}`).join("\n")}\nNow they ask: ${recent[recent.length - 1]}`;
+  try {
+    const P = withPrompts(opts.prompts);
+    const res = await generateText(llmOf(opts), {
+      model: opts.model,
+      system: P.focusSystem,
+      user: P.focusUser(recent),
+      maxTokens: 1000,
+    });
+    db.addCheckUsage(opts.messageId, res.usage.inputTokens + res.usage.outputTokens, res.usage.costUsd);
+    const text = res.text.trim();
+    return res.refused || !text ? fallback : text;
+  } catch (err) {
+    console.error("focus failed:", describeError(err));
+    return fallback;
+  }
+}
+
+/** The conversation context a claim is verified with: what was asked, and the part of the answer it's from. */
+export function checkContext(a: { question: string; focus?: string; excerpt: string }): string {
+  const parts = [`User asked: ${a.question}`];
+  if (a.focus && a.focus.trim() !== a.question.trim()) parts.push(`What the user wants to know: ${a.focus}`);
+  parts.push(`Assistant replied (excerpt): ${a.excerpt}`);
+  return parts.join("\n\n");
 }
 
 // ---------- chat title ----------

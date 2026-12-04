@@ -1,7 +1,7 @@
 import * as db from "@/lib/db";
 import { BadRequest, jsonError, parseSettings, readJson } from "@/lib/api";
 import { LIMITS } from "@/lib/config";
-import { createChunker, createPipeline, summarizeMessage, titleChat } from "@/lib/factcheck";
+import { createChunker, createPipeline, focusQuestion, summarizeMessage, titleChat, userQuestions } from "@/lib/factcheck";
 import { describeError, llmFromRequest, MissingKeyError, streamReply, toTurns } from "@/lib/llm";
 import { modelLabel } from "@/lib/models";
 import { ndjsonResponse } from "@/lib/ndjson";
@@ -66,6 +66,8 @@ export async function POST(req: Request) {
   // Held until the stream ends. Anything that fails before the stream starts releases it here.
   holdChat(payload);
   let userMessage: ChatMessage, systemMessage: ChatMessage | null, assistant: ChatMessage, pendingIds: string[], history: Turn[];
+  /** The user's own messages so far, this one included (a correction request isn't one). */
+  let questions: string[];
   try {
     // 1. Persist the user turn, plus a system note with fact-check results if they're due.
     userMessage = db.addMessage({
@@ -96,7 +98,9 @@ export async function POST(req: Request) {
       });
       db.markFedBack(pendingIds, systemMessage.id);
     }
-    history = toTurns(db.getMessages(chat.id));
+    const stored = db.getMessages(chat.id);
+    history = toTurns(stored);
+    questions = userQuestions(stored);
     assistant = db.addMessage({ chatId: chat.id, role: "assistant", content: "", kind: "normal", model: settings.mainModel });
   } catch (err) {
     releaseChat(chat.id);
@@ -116,6 +120,11 @@ export async function POST(req: Request) {
       });
       llm.onKeyStatus = (s) => send({ type: "key_status", ...s });
 
+      // What the user is asking, for the checkers. A correction request asks nothing new, so its
+      // checks are about the user's last real question.
+      const question = questions[questions.length - 1] ?? content;
+      const focus = focusQuestion({ llm, model: settings.checkerModel, messageId: assistant.id, questions });
+
       const pipeline = createPipeline({
         llm,
         model: settings.checkerModel,
@@ -128,7 +137,8 @@ export async function POST(req: Request) {
         },
         chatId: chat.id,
         messageId: assistant.id,
-        userQuestion: content,
+        userQuestion: question,
+        userFocus: focus,
         emit: (claim) => send({ type: "claim", claim }),
         onExtracting: (active) => send({ type: "extracting", messageId: assistant.id, active }),
         onError: (message) => reportOnce(message, assistant.id),
