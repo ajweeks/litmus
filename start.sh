@@ -7,8 +7,8 @@
 #   cloudflared tunnel create litmus
 #   cloudflared tunnel route dns litmus litmus.ajweeks.com
 #
-# Settings come from .env / .env.local (see .env.example): ACCESS_PASSWORD and the Turnstile keys
-# are required here. Users bring their own API keys, so the server needs none.
+# Settings come from .env / .env.local (see .env.example): the Turnstile keys are required here;
+# ACCESS_PASSWORD is optional (unset, visitors only solve the captcha). Users bring their own API keys, so the server needs none.
 # Ctrl-C (or either process exiting) stops both.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -30,15 +30,17 @@ set -a
 for f in .env .env.local; do [[ -f "$f" ]] && source "$f"; done
 set +a
 
-# Public, so the sign-in page is required: Turnstile keeps bots out, the password strangers.
+# Public, so the sign-in page is required: Turnstile keeps bots out. ACCESS_PASSWORD, if set, also
+# keeps strangers out; without it anyone who passes the captcha can use the app (with their own keys).
 missing=()
-for var in ACCESS_PASSWORD TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY; do
+for var in TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY; do
   [[ -n "${!var:-}" ]] || missing+=("$var")
 done
 if (( ${#missing[@]} )); then
   echo "error: missing in .env: ${missing[*]} (see .env.example)" >&2
   exit 1
 fi
+[[ -n "${ACCESS_PASSWORD:-}" ]] || echo "note: ACCESS_PASSWORD is unset; sign-in is the captcha alone." >&2
 
 # Strangers share this server, so one person's chat mustn't shape another's verdicts unless
 # FACTCHECK_SHARED_VERDICTS is set explicitly in .env.

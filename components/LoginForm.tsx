@@ -92,6 +92,16 @@ export function LoginForm({ siteKey, password, next }: { siteKey: string | null;
     }
   };
 
+  // Captcha-only sign-in has nothing else to fill in, so go as soon as it's solved. Only once: after
+  // a failure the visitor presses Sign in themselves, so a broken setup can't loop into the lockout.
+  const autoSubmitted = useRef(false);
+  useEffect(() => {
+    if (password || !captcha || autoSubmitted.current) return;
+    autoSubmitted.current = true;
+    submit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- submit reads the current captcha
+  }, [captcha, password]);
+
   return (
     <main className="login">
       <form
