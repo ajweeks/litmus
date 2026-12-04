@@ -1,0 +1,20 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { hasAccess, unauthorized } from "@/lib/access";
+
+/**
+ * When access is gated (lib/access.ts), everything but the sign-in page and its API needs a
+ * session: pages redirect to /login, API calls get a 401. The API routes check again themselves,
+ * so a matcher slip can't open them.
+ */
+export function proxy(req: NextRequest) {
+  if (hasAccess(req)) return NextResponse.next();
+  const { pathname, search } = req.nextUrl;
+  if (pathname.startsWith("/api/")) return unauthorized();
+  const login = new URL("/login", req.url);
+  if (pathname !== "/") login.searchParams.set("next", pathname + search);
+  return NextResponse.redirect(login);
+}
+
+export const config = {
+  matcher: ["/((?!login$|api/login$|api/logout$|_next/static/|_next/image/|favicon\\.ico$).*)"],
+};

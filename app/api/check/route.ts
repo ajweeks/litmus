@@ -6,6 +6,7 @@ import { ndjsonResponse } from "@/lib/ndjson";
 import { holdChat, parseChat, releaseChat } from "@/lib/session";
 import { triageProvider } from "@/lib/triage";
 import type { Claim } from "@/lib/types";
+import { hasAccess, unauthorized } from "@/lib/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +20,7 @@ export const maxDuration = 300;
  * Body: `{ chat, messages, messageId, reextract?, settings }`.
  */
 export async function POST(req: Request) {
+  if (!hasAccess(req)) return unauthorized();
   let body: Record<string, unknown>;
   try {
     body = await readJson(req);

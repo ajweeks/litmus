@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
-import { BadRequest, jsonError, readJson } from "@/lib/api";
+import { BadRequest, clientAddress, jsonError, readJson } from "@/lib/api";
+import { hasAccess, unauthorized } from "@/lib/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +29,7 @@ function pruneSenders(now: number) {
 }
 
 export async function POST(req: Request) {
+  if (!hasAccess(req)) return unauthorized();
   let body: Record<string, unknown>;
   try {
     body = await readJson(req, 64 * 1024);
@@ -43,9 +45,8 @@ export async function POST(req: Request) {
     return jsonError("That email address doesn't look right.");
 
   const now = Date.now();
-  // Behind a proxy this is the client address; without one it's whatever the client sent, which
-  // is why the global ceiling exists as well.
-  const sender = req.headers.get("x-forwarded-for")?.split(",")[0].trim().slice(0, 100) || "unknown";
+  // Only meaningful behind a trusted proxy (TRUST_PROXY=1); the global ceiling covers the rest.
+  const sender = clientAddress(req);
   pruneSenders(now);
   const last = lastBySender.get(sender) ?? 0;
   if (now - last < PER_SENDER_MS)

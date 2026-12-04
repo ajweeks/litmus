@@ -18,6 +18,7 @@ import {
   streamChat,
   streamCheck,
   withKeyStatus,
+  signInIfExpired,
   type KeyFailures,
 } from "@/lib/client";
 import type { KeyStatus } from "@/lib/llm/types";
@@ -41,7 +42,8 @@ const SIDEBAR_MAX = 420;
 /** Dragging the edge closer than this to the left of the window hides the sidebar. */
 const SIDEBAR_HIDE_AT = 110;
 
-export function App() {
+/** `signedIn`: access is gated (lib/access.ts), so there is a session to sign out of. */
+export function App({ signedIn = false }: { signedIn?: boolean }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [keys, setKeys] = useState<ApiKeys>({});
   /** Keys are read from localStorage after mount; don't nag about missing ones before that. */
@@ -341,8 +343,14 @@ export function App() {
       }));
     } else {
       store.updateChat(id, (d) => store.upsertClaim(d, c));
+      if (await signInIfExpired(res)) return;
       setError((await res.json().catch(() => ({}))).error ?? "Re-check failed.");
     }
+  };
+
+  const signOut = async () => {
+    await fetch("/api/logout", { method: "POST" }).catch(() => null);
+    window.location.assign("/login");
   };
 
   /** Retry fact-checking an answer whose check failed: failed claims, and extraction if that failed. */
@@ -548,6 +556,11 @@ export function App() {
           <button className="link" onClick={() => setShowBugReport(true)}>
             Report a bug
           </button>
+          {signedIn && (
+            <button className="link" onClick={signOut}>
+              Sign out
+            </button>
+          )}
         </div>
         <div
           className="sidebar__resize"

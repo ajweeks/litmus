@@ -1834,3 +1834,19 @@ mark.claim.is-active {
   display: inline-flex;
   gap: 8px;
 }
+
+/* ---------- sign-in page ---------- */
+.login {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--bg);
+}
+.login__card {
+  max-width: 380px;
+  box-shadow: none;
+}
+.login__captcha {
+  min-height: 65px;
+}

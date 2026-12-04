@@ -7,7 +7,7 @@ const int = (name: string, fallback: number): number => {
 };
 
 /**
- * Whether verdicts may be reused across chats (the shared cache described in the README).
+ * Whether verdicts may be reused across chats (the shared cache described in TECHNICAL.md).
  * Verdicts come from a model reading text the user influenced, so a hostile user can try to
  * plant a wrong verdict for other users to inherit. Set FACTCHECK_SHARED_VERDICTS=off to keep
  * reuse and duplicate-detection within each chat.

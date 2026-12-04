@@ -32,7 +32,7 @@ describe("providers", () => {
 describe("models", () => {
   it("knows roles and providers", () => {
     assert.ok(isMainModel("claude-opus-5-5"));
-    assert.ok(!isCheckerModel("claude-opus-5-5"));
+    assert.ok(isCheckerModel("claude-opus-5-5"), "the chat model can also check its own replies");
     assert.ok(isCheckerModel("claude-haiku-5-5"));
     assert.ok(!isCheckerModel("nvidia/nemotron-3-super-120b-a12b"));
     assert.equal(providerOf("gemini-3.8-flash"), "google");

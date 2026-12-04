@@ -5,6 +5,7 @@ import { describeError, llmFromRequest, MissingKeyError } from "@/lib/llm";
 import { holdChat, parseChat, releaseChat } from "@/lib/session";
 import { isCheckerModel } from "@/lib/models";
 import { DEFAULT_SETTINGS } from "@/lib/types";
+import { hasAccess, unauthorized } from "@/lib/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +13,7 @@ export const maxDuration = 120;
 
 /** One claim, for the chat it belongs to (?chat=<chat id>). */
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  if (!hasAccess(req)) return unauthorized();
   const chat = chatParam(req);
   if (!chat) return jsonError("Missing or invalid chat id.");
   const { id } = await ctx.params;
@@ -22,6 +24,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
 /** Re-verify one claim from scratch, e.g. after changing the checker model or prompts. */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  if (!hasAccess(req)) return unauthorized();
   let body: Record<string, unknown>;
   try {
     body = await readJson(req);

@@ -10,6 +10,7 @@ import { triageProvider } from "@/lib/triage";
 import { correctionsNote } from "@/lib/prompts";
 import type { Turn } from "@/lib/llm";
 import type { ChatMessage, ToolActivity } from "@/lib/types";
+import { hasAccess, unauthorized } from "@/lib/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +31,7 @@ const DECLINED = "_The model declined to answer this request._";
  * Body: `{ chat, messages, content, settings, correctionRequest? }` (lib/session.ts validates the chat).
  */
 export async function POST(req: Request) {
+  if (!hasAccess(req)) return unauthorized();
   let body: Record<string, unknown>;
   try {
     body = await readJson(req);

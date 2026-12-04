@@ -25,26 +25,26 @@ const m = (
 
 // Prices as of October 2026.
 export const MODELS: ModelInfo[] = [
-  m("claude-opus-5-5", "anthropic", "main", 4, 20),
+  m("claude-opus-5-5", "anthropic", "both", 4, 20),
   m("claude-sonnet-5-5", "anthropic", "both", 2, 10),
   m("claude-haiku-5-5", "anthropic", "both", 0.1, 0.5),
-  m("gpt-6-astra", "openai", "main", 10, 50, 1),
+  m("gpt-6-astra", "openai", "both", 10, 50, 1),
   m("gpt-6.1-sol", "openai", "both", 2, 10, 0.1),
   m("gpt-6-luna", "openai", "both", 0.1, 0.5, 0.01),
   // Introductory Argon pricing until 30 Nov 2026 (then $4 / $20).
-  m("gemini-4-argon", "google", "main", 2, 10),
+  m("gemini-4-argon", "google", "both", 2, 10),
   m("gemini-3.8-flash", "google", "both", 0.75, 3.75),
   m("gemini-3.5-flash-lite", "google", "both", 0.3, 2.5),
   m("grok-4.7", "xai", "both", 2, 6, 0.5),
   m("grok-4.3", "xai", "both", 1.25, 2.5, 0.2),
   m("mistral-medium-3-5", "mistral", "both", 1.5, 7.5),
-  m("mistral-large-2512", "mistral", "main", 0.5, 1.5),
+  m("mistral-large-2512", "mistral", "both", 0.5, 1.5),
   m("mistral-small-2603", "mistral", "both", 0.15, 0.6),
   // DeepSeek charges half outside peak hours; these are the peak prices.
   m("deepseek-v4-pro", "deepseek", "both", 1.32, 3.96, 0.044),
   m("deepseek-flash", "deepseek", "both", 0.3, 1.2, 0.006),
   // Alibaba Model Studio, international (Singapore) prices.
-  m("qwen3.8-max", "alibaba", "main", 2, 6),
+  m("qwen3.8-max", "alibaba", "both", 2, 6),
   m("qwen3.7-plus", "alibaba", "both", 0.4, 1.6),
   m("qwen3.8-flash", "alibaba", "both", 0.15, 0.47),
   m("glm-5.3", "zai", "both", 1.4, 4.4),

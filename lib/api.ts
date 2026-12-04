@@ -118,3 +118,16 @@ export function chatParam(req: Request): string | null {
   const v = new URL(req.url).searchParams.get("chat");
   return isId(v) ? v : null;
 }
+
+/**
+ * The caller's address, for rate limits. Proxy headers are only believed when TRUST_PROXY=1 says
+ * the server sits behind one (e.g. a Cloudflare Tunnel); otherwise any client could set them.
+ * Cloudflare puts the visitor's address in CF-Connecting-IP and appends it to X-Forwarded-For, so
+ * the last hop is the one a client can't forge. Without a trusted proxy every caller is "unknown".
+ */
+export function clientAddress(req: Request): string {
+  if (!/^(1|true|yes|on)$/i.test(process.env.TRUST_PROXY ?? "")) return "unknown";
+  const cf = req.headers.get("cf-connecting-ip")?.trim();
+  const hop = req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
+  return (cf || hop || "unknown").slice(0, 100);
+}

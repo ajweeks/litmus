@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { BadRequest, isId, parseSettings, readJson } from "../../lib/api";
+import { BadRequest, clientAddress, isId, parseSettings, readJson } from "../../lib/api";
 import { DEFAULT_SETTINGS } from "../../lib/types";
 
 const req = (body: string, headers: Record<string, string> = {}) =>
@@ -66,5 +66,32 @@ describe("isId", () => {
     assert.ok(!isId("chat 0123456789abcdef"));
     assert.ok(!isId(123));
     assert.ok(!isId("x".repeat(65)));
+  });
+});
+
+describe("clientAddress", () => {
+  const from = (headers: Record<string, string>) => clientAddress(new Request("http://localhost/x", { headers }));
+  const withProxy = (v: string | undefined, fn: () => void) => {
+    const old = process.env.TRUST_PROXY;
+    if (v === undefined) delete process.env.TRUST_PROXY;
+    else process.env.TRUST_PROXY = v;
+    try {
+      fn();
+    } finally {
+      if (old === undefined) delete process.env.TRUST_PROXY;
+      else process.env.TRUST_PROXY = old;
+    }
+  };
+  it("ignores proxy headers unless a proxy is trusted", () => {
+    withProxy(undefined, () => {
+      assert.equal(from({ "cf-connecting-ip": "203.0.113.5", "x-forwarded-for": "198.51.100.1" }), "unknown");
+    });
+  });
+  it("prefers Cloudflare's header, then the last forwarded hop (the one a client can't forge)", () => {
+    withProxy("1", () => {
+      assert.equal(from({ "cf-connecting-ip": "203.0.113.5", "x-forwarded-for": "6.6.6.6, 203.0.113.5" }), "203.0.113.5");
+      assert.equal(from({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" }), "203.0.113.9");
+      assert.equal(from({}), "unknown");
+    });
   });
 });

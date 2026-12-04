@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { signInIfExpired } from "@/lib/client";
 
 const MAX_CHARS = 2000;
 const COOLDOWN_MS = 60_000;
@@ -38,6 +39,7 @@ export function BugReportDialog({ onClose }: { onClose: () => void }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message, email }),
     }).catch(() => null);
+    if (await signInIfExpired(res)) return;
     if (res?.ok) {
       try {
         localStorage.setItem(LAST_SENT, String(Date.now()));

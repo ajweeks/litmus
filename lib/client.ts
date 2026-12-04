@@ -103,6 +103,19 @@ export function chatPayload(d: ChatDetail) {
   };
 }
 
+/**
+ * If the server says the session has ended (a 401 marked `auth`, from lib/access.ts), go to the
+ * sign-in page and come back here afterwards. Returns whether it did; a 401 for a missing API key
+ * isn't marked and is left to the caller. Chats are kept in the browser, so nothing is lost.
+ */
+export async function signInIfExpired(res: Response | null | undefined): Promise<boolean> {
+  if (res?.status !== 401) return false;
+  const body = (await res.clone().json().catch(() => null)) as { auth?: unknown } | null;
+  if (body?.auth !== true) return false;
+  window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+  return true;
+}
+
 /** POST /api/chat and call `onEvent` for each NDJSON event until the stream ends. */
 export const streamChat = (
   body: ReturnType<typeof chatPayload> & { content?: string; correctionRequest?: boolean; settings: Settings },
@@ -123,6 +136,7 @@ async function streamEvents(url: string, body: object, onEvent: (e: StreamEvent)
     signal,
   });
   if (!res.ok || !res.body) {
+    if (await signInIfExpired(res)) throw new Error("Signing in again…");
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(err.error ?? "Request failed");
   }
@@ -153,6 +167,7 @@ async function streamEvents(url: string, body: object, onEvent: (e: StreamEvent)
 export async function fetchClaims(chatId: string, ids: string[]): Promise<Claim[] | null> {
   const params = new URLSearchParams({ chat: chatId, ids: ids.join(",") });
   const res = await fetch(`/api/claims?${params}`).catch(() => null);
+  if (await signInIfExpired(res)) return null;
   if (!res?.ok) return null;
   const body = (await res.json().catch(() => null)) as unknown;
   return Array.isArray(body) ? (body as Claim[]) : null;
