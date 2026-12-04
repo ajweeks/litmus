@@ -1,6 +1,6 @@
 {
   "name": "litmus",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A chat UI that fact-checks the main model's claims in the background with a cheaper model and primary sources.",
   "license": "MIT",
