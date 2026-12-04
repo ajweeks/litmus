@@ -1,114 +1,101 @@
 # litmus: technical notes
 
-How litmus works under the hood. For setup, see the [README](README.md).
+How to run litmus and how it works inside. For what it does and how to use it, see the [README](README.md).
+
+## Running it
+
+```bash
+npm install
+npm run dev                    # http://localhost:3000
+```
+
+Open **Settings** and paste an API key. Nothing else is needed for local use. To change where the claims database lives, turn on bug-report emails or add a sign-in page, copy `.env.example` to `.env.local`.
+
+```bash
+npm test                       # all tests, offline, no keys needed
+npm run typecheck
+npm run build && npm start     # production
+./start.sh                     # production behind a Cloudflare Tunnel, with sign-in (see the script's header)
+```
 
 ## API keys
 
-Keys stay in the browser's localStorage, are sent with each request in `x-key-<provider>` headers, and are never stored on the server. The server has no keys of its own and ignores provider environment variables. The provider is recognised from the key's shape where it can be (DeepSeek and Alibaba keys look identical, so you pick), and each key can be switched off without deleting it.
+Keys are kept in the browser's localStorage and sent with each request in `x-key-<provider>` headers. The server never stores them, has no keys of its own and ignores provider environment variables. The provider is recognised from the key's shape where possible (DeepSeek and Alibaba keys look identical, so you pick), and each key can be switched off without deleting it.
 
-Supported providers: Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, Qwen, GLM and OpenRouter.
+Providers: Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, Qwen (Alibaba), GLM (Z.ai) and OpenRouter. Any listed model can be the chat model or the checker (`lib/models.ts`); OpenRouter models are entered by id.
 
 ## How it works
 
 ```
-browser ── POST /api/chat ──► Next.js route ──► main model (streamed)
-   ▲                              │  each finished paragraph
-   │ NDJSON: text deltas,         ▼
-   │ claim updates          extractor (Haiku, structured output)
-   │                              │  one task per claim, 4 at a time
-   └──────────────────────────────┤
-                                  ▼
-                            verifier (Haiku + web search) ──► submit_verdict tool
-                                  │
-                                  ▼
-                          SQLite: claims, sources, links
+browser ── POST /api/chat ──► route ──► chat model (streamed back to the browser)
+   ▲                            │  each finished paragraph
+   │ NDJSON: text,              ▼
+   │ claims, summary      extractor (checker model, structured output)
+   │                            │  one task per new claim, 4 at a time
+   └────────────────────────────┤
+                                ▼
+                          verifier (checker model + web search) ──► verdict
+                                │
+                                ▼
+                        SQLite: claims, sources, links
 ```
 
-1. **Streaming and chunking.** The main reply is split at paragraph breaks (never inside code blocks). Extraction starts on each passage as soon as it is complete, so margin notes appear while the reply is still streaming.
-2. **Extraction** (`lib/factcheck.ts` → `extractClaims`). This returns a verbatim quote, a standalone restatement and a category. It also receives recent verified claims from the database so it can flag duplicates (`duplicate_of`) and related claims (`related_ids`).
-3. **Verification** (`verifyClaim`). The verifier uses Anthropic's server-side web search, then calls a strict `submit_verdict` tool with a verdict, confidence, a one-line summary, a correction and up to 3 sources with quotes. A source URL that didn't appear in the search results is flagged "not from search". Duplicates copy the earlier verdict and skip the search.
-4. **Summary line** (`summarizeMessage`). Once every claim in a reply has a verdict and at least one is wrong, misleading or partly right, the checker model writes a single line of 30 words or fewer covering only the problems found. It appears under the answer and is stored on the message (`check_summary`). Re-checking a claim regenerates it.
-5. **Feedback.** Unsent findings (`refuted`, `misleading`, `partially_supported`) are added to the conversation as a mid-conversation `system` message in `<fact_check_results>` tags. The main model is told to weigh them as evidence, not to obey them blindly. In testing it rejected a deliberately bogus finding. These notes appear in the transcript as collapsible rows.
+1. **Chunking.** The reply is split at paragraph breaks (never inside code blocks), and each passage is checked as soon as it's complete, so margin notes appear while the reply is still streaming.
+2. **The user's question.** For a follow-up ("what about the second one?") the checker model first rewrites the question so it stands alone (`focusQuestion`). The extractor uses it to decide which claims matter, and the verifier to judge how much an error matters.
+3. **Extraction** (`extractClaims`). Each claim comes back as a verbatim quote, a standalone restatement and a category. The extractor also sees recently checked claims, so it can mark duplicates and related claims.
+4. **Verification** (`verifyClaim`). Anthropic models use Anthropic's web search and finish with a strict `submit_verdict` tool call. Other providers search with their own tools, then a second structured call turns their write-up into the same record. A verdict has a status, confidence, one-line summary, correction and up to 3 sources with quotes. Sources that didn't come from a search are flagged, and quotes are checked against the page (`lib/sources.ts`).
+5. **Summary** (`summarizeMessage`). When every claim in a reply has a verdict and some are wrong, the checker writes one line about the problems, shown under the answer.
+6. **Feedback.** Findings are sent to the chat model in a mid-conversation `system` message (`<fact_check_results>`), with the user's next message or straight away from the button under the reply. The model is told to weigh them as evidence, not to obey them; in testing it rejected a deliberately bogus finding. They appear in the transcript as collapsible rows.
 
-### Trust, freshness and reuse
+All prompts are in `lib/prompts.ts`, which is where most tuning happens.
 
-Verdicts are shared across chats, so a wrong one could spread. Reuse is deliberately conservative (`isReusable` in `lib/types.ts`). On a server used by people who don't trust each other, set `FACTCHECK_SHARED_VERDICTS=off`: reuse and duplicate detection then stay within each chat, since a verdict comes from a model reading text the chat's user influenced. An earlier verdict is copied only if all of these hold:
-- its confidence is at least 0.85;
-- at least one of its sources came from an actual search;
-- it hasn't expired;
-- it hasn't been replaced by a newer check.
+### Reuse and trust
 
-Anything else gets checked again. When that happens, the new verdict replaces the old one (`superseded_by`), whether or not they agree.
+Verdicts are cached and reused, so a wrong one could spread. An earlier verdict is copied only if its confidence is at least 0.85, at least one source came from a real search, it hasn't expired and it hasn't been superseded (`isReusable` in `lib/types.ts`). Otherwise the claim is checked again and the new verdict replaces the old one.
 
-The verifier also tags each claim's **volatility**, which sets how long the verdict can be reused:
-- `stable`: never expires;
-- `slow`: 180 days;
-- `fast`: 3 days.
+The verifier tags each claim's **volatility**, which sets how long a verdict lasts (`stable`: forever, `slow`: 180 days, `fast`: 3 days), and each error's **importance** (`minor` / `moderate` / `major`). Errors below the chosen level are hidden, left out of the summary and not sent to the model.
 
-It also tags each error's **importance** (`minor` / `moderate` / `major`). Errors below the "Corrections to show" setting (default: moderate) are muted. They stay out of the summary and aren't sent to the model, which avoids constant "well actually" notes about details that don't matter.
+By default the cache is shared by everyone using the server. When users don't trust each other, set `FACTCHECK_SHARED_VERDICTS=off` so reuse and duplicate detection stay within each chat (`start.sh` does this).
 
-### Triage with decision models (experimental)
+### What to flag
 
-Decision models such as TypeSafe's Jev, Perplexity's Decider and Nace.AI's Drex return a probability over fixed options instead of generated text. Set one in Settings (any OpenRouter decision-model id, for example `~typesafe/jev-latest` or `perplexity/pplx-decider-v1.2`) along with an OpenRouter key. Each new claim then gets a probability of being accurate from OpenRouter's Decisions API (`/api/alpha/decisions`, still alpha).
-- Claims above the threshold (default 90%) are marked "Not checked" and skip the web search.
-- A random sample of those (default 10%) is checked anyway. Comparing those audits with the triage scores shows whether the model's probabilities are calibrated.
-- Skipped claims are never reused as verdicts.
-- If the API fails, the claim simply gets the full check.
+| Level | Extracts | Shows errors from |
+|---|---|---|
+| Facts (default) | Empirical claims: dates, numbers, names, attributions, scientific and technical facts | moderate |
+| Facts and judgments | Also contestable claims presented as settled ("the most significant cause") | moderate |
+| Full critique | Also misleading framing: missing caveats, cherry-picked numbers, overstated certainty | minor |
 
-### Strictness levels
+Verdicts: `supported`, `partially_supported`, `misleading`, `refuted`, `unverifiable`, plus `pending`, `verifying` and `error` while a check runs or after it fails.
 
-Set in Settings. Each level is a block of prompt text in `lib/prompts.ts`, which is where most tuning is expected to happen.
+### Triage (experimental)
 
-| Level | Extracts |
-|---|---|
-| Facts | Empirical claims only: dates, numbers, names, attributions, scientific and technical facts |
-| Facts + judgments | Also contestable claims presented as settled ("the most significant cause", "experts agree") |
-| Full critique | Also misleading framing: missing caveats, cherry-picked numbers, overstated certainty |
-
-### Verdicts
-
-`supported` · `partially_supported` · `misleading` · `refuted` · `unverifiable`, plus `pending`, `verifying` and `error` while a check is in progress or has failed.
+With an OpenRouter key and a decision model set in Settings (for example `~typesafe/jev-latest`), each new claim first gets a probability of being accurate from OpenRouter's Decisions API (`lib/triage.ts`). Claims above the threshold (default 90%) skip the web search and are marked "Not checked", except a random 10% that are checked anyway, so you can see whether the probabilities are calibrated. Skipped claims are never reused, and if the API fails the claim gets the full check.
 
 ## Data
 
-**Chat history is stored only in the browser** (IndexedDB, `lib/chatStore.ts`): chats, messages and each chat's claims. The browser sends the chat with every request. The server loads it into SQLite for the length of the request and deletes it afterwards (`lib/session.ts`), so it keeps no prompts or replies. Clearing site data deletes the history.
+**Chats live only in the browser** (IndexedDB, `lib/chatStore.ts`). The browser sends the chat with each request, and the server holds it in SQLite only for the length of that request (`lib/session.ts`), so it keeps no prompts or replies.
 
-The server keeps one thing: a **shared cache of checked claims** in SQLite at `data/factcheck.db` (override with `FACTCHECK_DB_PATH`), in the tables `claims`, `sources` and `claim_links`. Verdicts in it are reused across chats and users. The `chats` and `messages` tables only hold chats that have a request in progress.
-
-Each claim records:
-
-| Field | |
-|---|---|
-| `id`, `chatId`, `messageId` | where it came from |
-| `quote`, `startOffset`, `endOffset` | exact span in the raw message text (-1 if it couldn't be located) |
-| `claim`, `category`, `strictness` | standalone restatement, and how it was extracted |
-| `status`, `confidence`, `summary`, `correction` | the verdict |
-| `sources[]` | `url`, `title`, `quote`, `stance` (supports / contradicts / context), `retrieved` |
-| `relatedIds[]`, `reusedFrom` | links to other claims across all chats |
-| `inputTokens`, `outputTokens`, `searchCount`, `costUsd` | extraction share plus verification. Cost is an estimate from list prices |
-| `extractorModel`, `verifierModel`, `createdAt`, `verifiedAt`, `fedBackIn` | provenance |
+**The server keeps the claims cache**: SQLite at `data/factcheck.db` (override with `FACTCHECK_DB_PATH`), tables `claims`, `sources` and `claim_links`. Each claim records where it came from, the exact quote and its position in the message, the verdict and sources, links to related and reused claims, tokens and estimated cost, and which models checked it (`Claim` in `lib/types.ts`).
 
 ### API
 
 | | |
 |---|---|
 | `POST /api/chat` | `{ chat, messages, content, settings, correctionRequest? }` → NDJSON stream of `meta`, `thinking`, `activity`, `text`, `message_done`, `claim`, `extracting`, `summary`, `error`, `end` |
-| `POST /api/check` | `{ chat, messages, messageId, reextract, settings }` → retry fact-checking one answer (re-verifies failed claims; re-extracts if `reextract`), same events as `/api/chat` |
-| `POST /api/login`, `POST /api/logout` | `{ password?, captcha? }` → sets the session cookie when sign-in is configured; logout clears it. With sign-in on, every other route answers `401 { error, auth: true }` without a session |
+| `POST /api/check` | `{ chat, messages, messageId, reextract, settings }` → re-check one answer (failed claims, plus a fresh extraction if `reextract`); same events |
+| `GET /api/claims?ids=a,b&chat=<id>` | current state of these claims, for checks that finished after the browser disconnected |
+| `GET`, `POST /api/claims/:id?chat=<id>` | read a claim, or re-verify it (`{ model, minImportance, chat, messages }`) |
+| `POST /api/login`, `/api/logout` | `{ password?, captcha? }` → session cookie, when sign-in is configured |
 | `POST /api/report` | `{ message, email? }` → emails a bug report (needs `REPORT_TO` and `SMTP_URL`) |
-| `GET /api/claims?ids=a,b&chat=<chat id>` | current state of these claims (for checks that finished after the browser disconnected). Only claims of that chat are returned, and there's no listing: the cache holds every user's claims |
-| `GET /api/claims/:id?chat=<chat id>`, `POST /api/claims/:id` | read a claim; re-verify it (`{ model, minImportance, chat, messages }`). Both answer 404 unless the claim belongs to the chat given |
 
-Every request is validated before anything is stored (`lib/api.ts`, `lib/session.ts`): settings outside the known values, malformed chats, bodies over 8 MB and messages over 100k characters are rejected with a 4xx. Limits are listed in `lib/config.ts` and can be raised with environment variables.
-
-The **Claims database** page (`/claims`) lists the claims from the chats saved in this browser. Its search is fuzzy: every word must appear somewhere, in any order, with a typo or two allowed in longer words. It also filters by verdict, claim type, checker model, chat, minimum confidence and "sent to model". Export downloads whatever is currently shown, as JSON or JSONL.
+Requests are validated before anything is stored (`lib/api.ts`): unknown settings, malformed chats, bodies over 8 MB and messages over 100k characters get a 4xx. Limits are in `lib/config.ts` and can be raised with environment variables. Streams send a blank line after 25 s of silence so proxies don't drop slow checks.
 
 ### What the server trusts
 
-- **The chat id is the capability.** The browser mints it (64 random bits) and only ever sends it to the server with its own requests. Every route that reads, re-checks or marks a claim compares the claim's chat id with the one in the request; a claim id alone, which can leak through `relatedIds` of other claims, is not enough to read it.
-- **Model output is data.** Verdicts from every provider go through a schema (`parseVerdict` in `lib/factcheck.ts`) before they touch the database: unknown statuses fail the check, sources are limited to http(s) URLs, and numbers are clamped. The extractor and verifier prompts tell the model that text inside the tagged blocks is material to analyse, not instructions.
-- **Outbound fetches are bounded.** The only server request to an address a model chose is the quote check in `lib/sources.ts`, which goes through `lib/safeFetch.ts`: http(s) only, no private or link-local addresses (checked after DNS resolution and again on every redirect hop), and at most 3 MB read.
-- **The UI tolerates bad records.** An unknown claim status renders a plain label rather than crashing the page, and source links that aren't web URLs are never made clickable.
+- **The chat id is the capability.** The browser mints it (64 random bits). Every route that reads or changes a claim checks that it belongs to the chat in the request, so a claim id alone (which can leak through other claims' links) isn't enough. There's no route that lists claims.
+- **Model output is data.** Verdicts from every provider go through a schema (`parseVerdict`) before they're stored: unknown statuses fail the check, sources must be http(s) URLs, numbers are clamped. Prompts tell the models that text inside the tagged blocks is material to analyse, not instructions.
+- **Outbound fetches are bounded.** The only request to an address a model chose is the quote check, through `lib/safeFetch.ts`: http(s) only, no private or link-local addresses (checked after DNS and on every redirect), at most 3 MB.
+- **The UI tolerates bad records.** Unknown statuses render as plain labels, and source links that aren't web URLs aren't clickable.
 
 ## Testing
 
@@ -117,45 +104,49 @@ npm test            # everything, offline
 npm run test:unit   # the quick ones
 ```
 
-Tests use Node's built-in runner through `tsx`, with a fresh SQLite database per test file. No test makes a network call: `test/replay.ts` installs a cassette over `fetch` that answers every provider request from recorded or hand-built responses, and throws on anything it doesn't know. The Anthropic SDK and the plain-`fetch` providers all resolve `fetch` at call time, so no app code is test-aware.
+Tests use Node's built-in runner through `tsx`, with a fresh SQLite database per file. Nothing touches the network: `test/replay.ts` installs a cassette over `fetch` that answers every provider request from recorded or hand-built responses and throws on anything else. App code isn't test-aware.
 
-- `test/unit/` covers parsing and validation, the chunker, fuzzy quote location, the SSRF guard, verdict parsing and the cassette itself.
-- `test/chat.test.ts`, `test/check.test.ts` and `test/access.test.ts` run whole requests through the route handlers against fixtures built in code (`test/fixtures/anthropic.ts` has builders for a streamed reply, an extraction, a verdict with search results, and errors).
-- `test/recorded.test.ts` replays real conversations. Record one with real keys and it's replayed offline from then on:
+- `test/unit/`: parsing and validation, the chunker, quote location, the SSRF guard, verdict parsing, the cassette itself.
+- `test/*.test.ts`: whole requests through the route handlers (chat, re-check, access, sign-in, the user's question), with responses built by `test/fixtures/anthropic.ts`.
+- `test/recorded.test.ts`: real conversations, recorded once with real keys and replayed offline after that:
 
   ```bash
   LITMUS_CASSETTE_MODE=record ANTHROPIC_API_KEY=sk-ant-... npm test -- test/recorded.test.ts
   ```
 
-  This writes `test/cassettes/<name>.json` with the prompts and responses (API keys are never stored). Add a case to `CASES` in that file to record another conversation; delete a cassette to re-record it after a prompt change. Cassette entries are matched by an exact hash of the request first, then by the closest recorded call of the same kind (same model, streaming or not, same system prompt), so small prompt edits don't invalidate a recording and concurrent verifier calls keep their own verdicts. `LITMUS_CASSETTE_MODE=auto` replays what's recorded and records what isn't.
+  This writes `test/cassettes/<name>.json` (no keys stored). Add a case to `CASES` to record another; delete a cassette to re-record after a prompt change. Requests are matched by exact hash first, then by the closest call of the same kind, so small prompt edits don't break a recording. `LITMUS_CASSETTE_MODE=auto` records only what's missing.
 
 ## Code map
 
 ```
-app/api/chat/route.ts     chat turn: persist, stream main model, run the pipeline, feed back corrections
-lib/factcheck.ts          extraction, verification, concurrency, paragraph chunker
-lib/prompts.ts            all prompts: strictness levels, verdict definitions, the feedback note
-lib/db.ts                 storage (the only file to replace for Postgres)
-lib/api.ts                request parsing and settings validation for the routes
-lib/session.ts            the chat a request runs against, held only for its duration
-lib/safeFetch.ts          fetching model-chosen URLs without reaching private addresses
-lib/config.ts             limits and switches read from the environment
-lib/text.ts               fuzzy quote location shared by server offsets and browser highlighting
-lib/rehypeClaims.ts       wraps quotes in <mark> inside rendered markdown, across formatting
-components/MessageView.tsx  reply, highlights, margin note layout
-components/ClaimNote.tsx    margin note and its detail view
+app/api/chat/route.ts       a chat turn: stream the reply, run the checks, send corrections back
+app/api/check/route.ts      re-check one answer
+lib/factcheck.ts            focus, extraction, verification, summary, the pipeline and chunker
+lib/prompts.ts              every prompt
+lib/llm/, lib/providers.ts  provider clients behind one interface; keys from the request
+lib/models.ts               the model list and prices
+lib/triage.ts               decision-model triage
+lib/sources.ts              checking source quotes against the page (HTML and PDF)
+lib/safeFetch.ts            fetching model-chosen URLs safely
+lib/db.ts                   SQLite storage (the only file to replace for Postgres)
+lib/session.ts              the chat a request runs against, held only for its duration
+lib/api.ts, lib/config.ts   request validation; limits and switches from the environment
+lib/access.ts, proxy.ts     optional sign-in
+lib/chatStore.ts            chat history in the browser (IndexedDB)
+lib/text.ts, lib/rehypeClaims.ts  locating quotes and highlighting them in rendered markdown
+components/MessageView.tsx  a reply with its highlights and margin notes
+components/ClaimNote.tsx    a margin note and its details
 ```
 
 ## Deploying
 
-- **Long requests.** The chat stream stays open until every claim in the reply is verified, which can take 20–60 s. Serverless hosts with short limits will cut it off. Results still go into the claims cache as they finish, and the browser asks for its pending claims until they're done. A long-running Node host (Fly, Railway, a VM) is simplest. On Vercel, `maxDuration` is set to 300.
-- **Cloudflare Tunnel.** `./start.sh` builds the app, serves it on `127.0.0.1:3000` and runs the `litmus` tunnel (one-time setup is in the script's header). It sets `TRUST_PROXY=1`, so rate limits use Cloudflare's `CF-Connecting-IP`, and defaults `FACTCHECK_SHARED_VERDICTS` to `off`. Streams send a blank line after 25 s of silence so Cloudflare's 100 s idle timeout doesn't cut off a long check.
-- **Sign-in.** Set `ACCESS_PASSWORD` and/or `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` and every page redirects to `/login` until the visitor passes the Turnstile check and enters the password (whichever are configured). That gets them a signed, HTTP-only session cookie (a week by default; see `.env.example`). `proxy.ts` does the redirecting, and each API route checks the session again (`lib/access.ts`). An address is locked out for 15 minutes after 10 failed sign-ins. Unset, the app is open, as for local use. `start.sh` refuses to start without the Turnstile pair; the password is optional there, and without it sign-in is the captcha alone, submitted as soon as it's solved.
-- **Bring-your-own-key.** Keys pass through the server for each request, so users have to trust the host. The server never reads keys from its environment, so it never pays for anyone's usage.
-- **Shared cloud database.** `lib/db.ts` is synchronous SQLite. For a hosted, multi-user database, port it to Postgres (for example Neon or Supabase). The rest of the app only calls its exported functions.
-- **Bug reports.** The "Report a bug" form emails the maintainer through SMTP. Set `REPORT_TO` (the address) and `SMTP_URL` (and optionally `REPORT_FROM`) to turn it on. Without them, the form says reports aren't set up. It allows one report per minute per sender and 30 an hour in total.
+- **Long requests.** A chat stream stays open until every claim is verified, often 20–60 s. Hosts with short request limits will cut it off; results still reach the cache, and the browser polls for them. A long-running Node host is simplest. On Vercel, `maxDuration` is 300 s.
+- **Cloudflare Tunnel.** `./start.sh` builds the app, serves it on `127.0.0.1:3000` and runs the `litmus` tunnel (one-time setup in the script's header). It sets `TRUST_PROXY=1`, so rate limits use `CF-Connecting-IP`, and turns off shared verdicts unless `.env` says otherwise.
+- **Sign-in.** Set `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` (a captcha) and/or `ACCESS_PASSWORD`, and every page redirects to `/login` until the visitor passes them, which earns a signed, HTTP-only session cookie (a week by default). `proxy.ts` redirects, and each API route checks the session again (`lib/access.ts`). 10 failed sign-ins lock an address out for 15 minutes. Unset, the app is open. `start.sh` requires the Turnstile keys; the password is optional.
+- **Bring your own key.** Keys pass through the server on each request, so users have to trust the host. The server never pays for anyone's usage.
+- **Bug reports.** Set `REPORT_TO` and `SMTP_URL` (optionally `REPORT_FROM`) to turn on the "Report a bug" form. One report per minute per sender, 30 an hour in total.
+- **Shared database.** `lib/db.ts` is synchronous SQLite. For a hosted multi-user database, port that file to Postgres; nothing else touches storage.
 
 ## Using litmus as a library
 
-`lib/llm` (providers and keys), `lib/factcheck` (extraction and verification with prompts the caller can replace), `lib/sources` (verbatim quotes, including in PDFs), `lib/text`, `lib/api` and friends are exported as `litmus/lib/*`. Another app can depend on this repository directly, pinned to a release tag: `"litmus": "github:ajweeks/litmus#v0.1.0"`. Releases bump `version` in `package.json` and get a matching `v…` tag. Its bundler must compile TypeScript from the package (in Next.js, `transpilePackages: ["litmus"]`). [Stämmer siffrorna?](https://github.com/ajweeks/siffror) is built this way.
-
+`lib/*` is exported as `litmus/lib/*`: providers and keys (`lib/llm`), extraction and verification with replaceable prompts (`lib/factcheck`), quote checking including PDFs (`lib/sources`), and helpers. Depend on the repository pinned to a release tag, for example `"litmus": "github:ajweeks/litmus#v0.2.0"`, and have the bundler compile its TypeScript (in Next.js, `transpilePackages: ["litmus"]`). Releases bump `version` in `package.json` and get a matching `v…` tag.
