@@ -302,7 +302,7 @@ export function SettingsDialog({ settings, keys: savedKeys, keyFailures, onSave,
             Let the chat model use tools
             <small>
               Web search, reading web pages and running code, as far as the provider offers them. DeepSeek, Z.ai and
-              OpenRouter models can search but not run code; NVIDIA models can do neither.
+              OpenRouter models can search but not run code.
             </small>
           </span>
         </label>

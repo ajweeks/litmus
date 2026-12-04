@@ -139,7 +139,6 @@ function streamReplyUntracked(llm: Llm, a: Omit<ReplyArgs, "key">): Promise<Repl
       return streamOpenRouterReply(args);
     case "deepseek":
     case "zai":
-    case "nvidia":
       return streamCompatReply(provider, args);
     case "typesafe":
       throw new Error("TypeSafe models only answer triage questions.");
@@ -163,7 +162,6 @@ function completeUntracked(llm: Llm, a: Omit<CompleteArgs, "key">): Promise<Comp
       return completeOpenRouter(args);
     case "deepseek":
     case "zai":
-    case "nvidia":
       return completeCompat(provider, args);
     default:
       throw new Error(`complete() doesn't serve ${provider}.`);

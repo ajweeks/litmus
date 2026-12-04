@@ -49,12 +49,6 @@ export const MODELS: ModelInfo[] = [
   m("qwen3.8-flash", "alibaba", "both", 0.15, 0.47),
   m("glm-5.3", "zai", "both", 1.4, 4.4),
   m("glm-5.3-flash", "zai", "both", 0.15, 0.5),
-  // NVIDIA's hosted NIM API runs on free developer credits and has no web search, so chat only.
-  m("nvidia/nemotron-3-ultra-550b-a55b", "nvidia", "main", 0, 0),
-  m("nvidia/nemotron-3-super-120b-a12b", "nvidia", "main", 0, 0),
-  m("moonshotai/kimi-k2.6", "nvidia", "main", 0, 0),
-  m("deepseek-ai/deepseek-v4.1-flash", "nvidia", "main", 0, 0),
-  m("z-ai/glm-5.3", "nvidia", "main", 0, 0),
 ];
 
 /**

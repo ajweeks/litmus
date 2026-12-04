@@ -10,7 +10,6 @@ export type Provider =
   | "deepseek"
   | "alibaba"
   | "zai"
-  | "nvidia"
   | "openrouter"
   | "typesafe";
 
@@ -23,7 +22,6 @@ export const PROVIDERS: Record<Provider, { label: string; keysUrl: string }> = {
   deepseek: { label: "DeepSeek", keysUrl: "https://platform.deepseek.com/api_keys" },
   alibaba: { label: "Alibaba Cloud (Qwen)", keysUrl: "https://modelstudio.console.alibabacloud.com" },
   zai: { label: "Z.ai (GLM)", keysUrl: "https://z.ai/manage-apikey/apikey-list" },
-  nvidia: { label: "NVIDIA NIM", keysUrl: "https://build.nvidia.com" },
   openrouter: { label: "OpenRouter", keysUrl: "https://openrouter.ai/settings/keys" },
   typesafe: { label: "TypeSafe (Jev)", keysUrl: "https://console.typesafe.ai/keys" },
 };
@@ -42,7 +40,6 @@ export function candidateProviders(raw: string): Provider[] {
   if (key.startsWith("sk-ant-")) return ["anthropic"];
   if (key.startsWith("sk-or-")) return ["openrouter"];
   if (key.startsWith("xai-")) return ["xai"];
-  if (key.startsWith("nvapi-")) return ["nvidia"];
   // Older Gemini keys start AIza; AI Studio's newer "auth keys" start AQ.
   if (key.startsWith("AIza") || key.startsWith("AQ.")) return ["google"];
   if (/^sk-[0-9a-f]{32}$/.test(key)) return ["deepseek", "alibaba"];
@@ -77,6 +74,6 @@ export const enabledKeys = (keys: ApiKeys, disabled: Provider[]): ApiKeys =>
 
 /** The recognisable prefix of a key, the rest masked: "sk-ant-••••••••". */
 export function maskKey(key: string): string {
-  const prefix = key.match(/^(sk-(?:ant|or|proj|svcacct|admin)-|sk-|xai-|nvapi-|AIza|AQ\.)/)?.[0] ?? "";
+  const prefix = key.match(/^(sk-(?:ant|or|proj|svcacct|admin)-|sk-|xai-|AIza|AQ\.)/)?.[0] ?? "";
   return `${prefix}${"•".repeat(8)}${key.slice(-4)}`;
 }

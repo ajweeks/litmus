@@ -1,4 +1,4 @@
-// DeepSeek, Z.ai (GLM) and NVIDIA NIM through their OpenAI-style chat completions APIs (plain fetch).
+// DeepSeek and Z.ai (GLM) through their OpenAI-style chat completions APIs (plain fetch).
 //
 // Z.ai runs web search itself (a built-in `web_search` tool whose results come back beside the
 // reply). DeepSeek has no built-in search in chat, but sells Search and Fetch endpoints on the same
@@ -10,15 +10,14 @@ import type { ToolActivity } from "../types";
 import type { CompleteArgs, CompleteResult, ReplyArgs, ReplyResult, ResearchArgs, ResearchResult, Usage } from "./types";
 import { addUsage, NO_USAGE } from "./types";
 
-export type CompatProvider = "deepseek" | "zai" | "nvidia";
+export type CompatProvider = "deepseek" | "zai";
 
 const CHAT_URL: Record<CompatProvider, string> = {
   deepseek: "https://api.deepseek.com/chat/completions",
   zai: "https://api.z.ai/api/paas/v4/chat/completions",
-  nvidia: "https://integrate.api.nvidia.com/v1/chat/completions",
 };
-const LABEL: Record<CompatProvider, string> = { deepseek: "DeepSeek", zai: "Z.ai", nvidia: "NVIDIA" };
-const SEARCH_USD: Record<CompatProvider, number> = { deepseek: 0.00075, zai: 0.01, nvidia: 0 };
+const LABEL: Record<CompatProvider, string> = { deepseek: "DeepSeek", zai: "Z.ai" };
+const SEARCH_USD: Record<CompatProvider, number> = { deepseek: 0.00075, zai: 0.01 };
 const FETCH_USD = 0.00075; // DeepSeek Fetch, per page
 const MAX_ROUNDS = 8;
 
@@ -146,8 +145,6 @@ async function runDeepSeekTool(key: string, call: ToolCall, at: number): Promise
 // ---------- requests ----------
 
 function requestBody(provider: CompatProvider, model: string, messages: Message[], tools: boolean, effort: "low" | "high") {
-  // NIM hosts many model families with different reasoning switches and no search: send neither.
-  if (provider === "nvidia") return { model, messages };
   return {
     model,
     messages,

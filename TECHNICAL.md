@@ -4,7 +4,9 @@ How litmus works under the hood. For setup, see the [README](README.md).
 
 ## API keys
 
-Keys stay in the browser's localStorage, are sent with each request in `x-key-<provider>` headers, and are never stored on the server. The server has no keys of its own and ignores provider environment variables. The provider is recognised from the key's shape where it can be (DeepSeek and Alibaba keys look identical, so you pick), and each key can be switched off without deleting it. NVIDIA's API has no web search, so its models can answer but not check.
+Keys stay in the browser's localStorage, are sent with each request in `x-key-<provider>` headers, and are never stored on the server. The server has no keys of its own and ignores provider environment variables. The provider is recognised from the key's shape where it can be (DeepSeek and Alibaba keys look identical, so you pick), and each key can be switched off without deleting it.
+
+Supported providers: Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, Qwen, GLM and OpenRouter.
 
 ## How it works
 

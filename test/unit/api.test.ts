@@ -32,7 +32,7 @@ describe("parseSettings", () => {
   });
   it("rejects unknown models, strictness, importance and triage ids", () => {
     assert.equal(parseSettings({ mainModel: "gpt-99" }, { needMain: true }), null);
-    assert.equal(parseSettings({ checkerModel: "nvidia/nemotron-3-ultra-550b-a55b" }, { needMain: false }), null);
+    assert.equal(parseSettings({ checkerModel: "no-such-model" }, { needMain: false }), null);
     assert.equal(parseSettings({ strictness: "paranoid" }, { needMain: false }), null);
     assert.equal(parseSettings({ minImportance: "huge" }, { needMain: false }), null);
     assert.equal(parseSettings({ triageModel: "a b; rm -rf" }, { needMain: false }), null);

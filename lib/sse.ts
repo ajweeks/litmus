@@ -31,7 +31,7 @@ export async function providerFetch(provider: string, url: string, init: Request
 /**
  * The message inside a provider's error body. Formats seen: {error: {message}} (OpenAI-style,
  * Gemini, DeepSeek, OpenRouter), {error: "..."}, {message} (Mistral), {detail: "..."} or
- * {detail: {message}} or {detail: [{msg}]} (FastAPI-style: NVIDIA, TypeSafe).
+ * {detail: {message}} or {detail: [{msg}]} (FastAPI-style: TypeSafe).
  */
 export function errorDetail(body: string): string {
   let j: unknown;

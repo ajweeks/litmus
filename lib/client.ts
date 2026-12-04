@@ -3,8 +3,9 @@
 import type { ChatDetail, Claim, Settings, StreamEvent } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
 import { clearAll as clearChats } from "./chatStore";
+import { isCheckerModel, isMainModel } from "./models";
 import type { ApiKeys, Provider } from "./providers";
-import { enabledKeys } from "./providers";
+import { PROVIDER_IDS, enabledKeys } from "./providers";
 
 // API keys live only in this browser's localStorage and are sent with each request.
 const KEYS_STORAGE = "factcheck.keys";
@@ -45,7 +46,10 @@ export function loadKeys(): ApiKeys {
     saveKeys(keys);
     legacy.forEach(([name]) => write(name, null));
   }
-  return keys;
+  // Drop keys for providers that are no longer supported (NVIDIA was removed), so none linger unseen.
+  const known = Object.fromEntries(Object.entries(keys).filter(([p]) => (PROVIDER_IDS as string[]).includes(p)));
+  if (Object.keys(known).length !== Object.keys(keys).length) saveKeys(known);
+  return known;
 }
 
 export function saveKeys(keys: ApiKeys) {
@@ -58,6 +62,9 @@ export function loadSettings(): Settings {
     const s: Settings = { ...DEFAULT_SETTINGS, ...JSON.parse(read(SETTINGS_STORAGE) ?? "{}") };
     // "Only major errors" is no longer offered; fold it into the default.
     if (s.strictness === "facts" && s.minImportance === "major") s.minImportance = "moderate";
+    // A model that's since been removed (e.g. NVIDIA's) would make every request fail: fall back to the default.
+    if (!isMainModel(s.mainModel)) s.mainModel = DEFAULT_SETTINGS.mainModel;
+    if (!isCheckerModel(s.checkerModel)) s.checkerModel = DEFAULT_SETTINGS.checkerModel;
     return s;
   } catch {
     return DEFAULT_SETTINGS;

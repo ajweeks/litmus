@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-Then open **Settings** and paste an API key. Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, Qwen, GLM, NVIDIA and OpenRouter all work. Keys stay in your browser; the server never stores them.
+Then open **Settings** and paste an API key. Keys stay in your browser; the server never stores them.
 
 Optional: `cp .env.example .env.local` to change where the claims database lives, turn on bug-report emails, or add a sign-in page.
 
