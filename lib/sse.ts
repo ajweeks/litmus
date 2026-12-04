@@ -2,6 +2,7 @@
 // each provider's error format into one readable message.
 
 import { LIMITS } from "./config";
+import { stopped, StoppedError, withStopSignal } from "./stop";
 
 export class ProviderError extends Error {
   constructor(
@@ -16,8 +17,10 @@ export class ProviderError extends Error {
 export async function providerFetch(provider: string, url: string, init: RequestInit): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(url, init);
+    res = await fetch(url, withStopSignal(init));
   } catch (err) {
+    // Stopped by the user (POST /api/stop): say so, rather than blaming the connection.
+    if (stopped()) throw new StoppedError();
     const cause = (err as { cause?: { code?: string } }).cause?.code;
     throw new ProviderError(
       `Couldn't reach ${provider}${cause ? ` (${cause})` : ""}. Check your connection, or try again shortly.`,
@@ -90,6 +93,7 @@ export async function* readSse<T = unknown>(res: Response, provider: string): As
     try {
       chunk = await reader.read();
     } catch {
+      if (stopped()) throw new StoppedError();
       throw new ProviderError(`The connection to ${provider} dropped mid-answer. Try again.`, 0);
     }
     if (chunk.done) break;

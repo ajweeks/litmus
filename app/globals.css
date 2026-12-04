@@ -1174,6 +1174,28 @@ mark.claim.is-active {
   color: var(--faint);
   cursor: default;
 }
+/* A square, like a media stop button. */
+.stop {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 7px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+}
+.stop:hover {
+  border-color: var(--red);
+  color: var(--red);
+}
+.stop span {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: currentColor;
+}
 .error,
 .notice {
   font-size: 13px;
@@ -1583,6 +1605,11 @@ mark.claim.is-active {
   font-size: 11px;
   color: var(--faint);
 }
+.question__failed {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--red);
+}
 /* Reasoning time and copy sit together at the far right of the footer. */
 .turn__time {
   margin-left: auto;
@@ -1623,6 +1650,17 @@ mark.claim.is-active {
 .keys .link {
   margin-left: auto;
   font-size: 11.5px;
+}
+.keys__confirm {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 11.5px;
+}
+.keys .keys__confirm .link {
+  margin-left: 0;
+  font-size: inherit;
 }
 .keys__add {
   display: flex;

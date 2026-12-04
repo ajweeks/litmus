@@ -30,6 +30,8 @@ interface Props {
   onRecheck: (id: string) => void;
   /** Retry fact-checking this answer after a failure. */
   onRetryCheck: () => void;
+  /** Set on a request whose reply failed: send it again. */
+  onRetryReply?: () => void;
   onSendCorrections: () => void;
 }
 
@@ -131,6 +133,14 @@ export function MessageView(p: Props) {
         <div>
           <div className={`question${auto ? " question--auto" : ""}`}>{p.message.content}</div>
           <TimeAgo className="question__time" at={p.message.createdAt} />
+          {p.onRetryReply && (
+            <p className="question__failed">
+              No reply.{" "}
+              <button className="link" onClick={p.onRetryReply}>
+                Retry
+              </button>
+            </p>
+          )}
         </div>
       </div>
     );

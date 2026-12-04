@@ -5,6 +5,7 @@ import { providerOf } from "../models";
 import type { ApiKeys, Provider } from "../providers";
 import { PROVIDER_IDS, PROVIDERS } from "../providers";
 import { errorDetail, ProviderError, statusMessage } from "../sse";
+import { stopOptions, StoppedError } from "../stop";
 import type { ChatMessage } from "../types";
 import { anthropicUsage, streamAnthropicReply } from "./anthropic";
 import { completeCompat, researchCompat, streamCompatReply } from "./compat";
@@ -185,7 +186,7 @@ export async function generateText(llm: Llm, a: Omit<CompleteArgs, "key" | "sche
     output_config: { effort: "low" },
     system: a.system,
     messages: [{ role: "user", content: a.user }],
-  });
+  }, stopOptions());
   return {
     text: res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(" "),
     usage: anthropicUsage(a.model, res.usage),
@@ -218,6 +219,7 @@ function researchUntracked(llm: Llm, a: Omit<ResearchArgs, "key">): Promise<Rese
 
 /** A message for the user, in the same terms whichever provider failed. */
 export function describeError(err: unknown): string {
+  if (err instanceof StoppedError || err instanceof Anthropic.APIUserAbortError) return "Stopped.";
   if (err instanceof Anthropic.APIConnectionTimeoutError) return "Anthropic timed out. Try again.";
   if (err instanceof Anthropic.APIConnectionError)
     return "Couldn't reach Anthropic. Check your connection, or try again shortly.";

@@ -1,10 +1,12 @@
 # litmus
 
-A chat app that fact-checks the AI's answers while they're being written.
+An LLM chat interface that fact-checks the AI's answers in the background as they stream in.
 
-As a reply streams in, a second, cheaper model picks out its factual claims, looks each one up on the web, and marks it in the margin: supported, partly right, misleading, wrong or unverifiable, with sources. If something's off, you can send the correction back to the main model with one click, or let it happen automatically on your next message.
+A second LLM extracts each factual claim, de-duplicates against a database of previous claims, searches for primary sources, and then displays any discrepancies in margin with a verdict and sources.
 
-Checked claims are remembered, so the same claim isn't searched twice.
+Checked claims are stored in a database for future reference and to prevent duplicate searching.
+
+**Try it live:** [litmus.ajweeks.com](https://litmus.ajweeks.com)
 
 ## Quick start
 

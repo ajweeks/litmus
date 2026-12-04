@@ -7,6 +7,7 @@
 
 import { TRIAGE_CRITERIA, TRIAGE_INSTRUCTIONS } from "./prompts";
 import { ProviderError, statusMessage } from "./sse";
+import { stopSignal } from "./stop";
 
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/alpha/decisions";
 const TYPESAFE_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
@@ -59,7 +60,7 @@ export async function triageClaim(opts: {
         accuracy: { type: "choice", instructions: TRIAGE_INSTRUCTIONS, criteria: TRIAGE_CRITERIA },
       },
     }),
-    signal: AbortSignal.timeout(30_000),
+    signal: stopSignal() ? AbortSignal.any([AbortSignal.timeout(30_000), stopSignal()!]) : AbortSignal.timeout(30_000),
   });
   if (!res.ok)
     throw new ProviderError(statusMessage(direct ? "TypeSafe" : "OpenRouter", res.status, await res.text()), res.status);

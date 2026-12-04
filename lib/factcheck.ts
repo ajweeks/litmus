@@ -12,6 +12,7 @@ import { complete, describeError, generateText, Llm, research } from "./llm";
 import { providerOf } from "./models";
 import { TITLE_SYSTEM, withPrompts, type PromptSet } from "./prompts";
 import { verifyQuote } from "./sources";
+import { stopOptions } from "./stop";
 import { locate } from "./text";
 import { triageClaim, triageProvider } from "./triage";
 import type { Claim, Importance, Strictness } from "./types";
@@ -96,7 +97,7 @@ export async function extractClaims(a: ExtractArgs): Promise<Claim[]> {
       output_config: { effort: "low", format: zodOutputFormat(ExtractionSchema) },
       system,
       messages: [{ role: "user", content: user }],
-    });
+    }, stopOptions());
     if (res.stop_reason === "refusal") return [];
     items = res.parsed_output?.claims ?? [];
     usage = { input: inputTokens(res.usage), output: res.usage.output_tokens, cost: estimateCost(a.model, res.usage) };
@@ -363,7 +364,7 @@ export async function verifyText(args: VerifyTextArgs): Promise<VerifiedText> {
         system: P.verifierSystem(strictness, today),
         tools: [webSearchTool(model, maxSearches, args.allowedDomains), VERDICT_TOOL],
         messages,
-      });
+      }, stopOptions());
       log?.push(res);
       usageIn += inputTokens(res.usage);
       usageOut += res.usage.output_tokens;

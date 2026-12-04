@@ -6,6 +6,7 @@ import { holdChat, parseChat, releaseChat } from "@/lib/session";
 import { isCheckerModel } from "@/lib/models";
 import { DEFAULT_SETTINGS } from "@/lib/types";
 import { hasAccess, unauthorized } from "@/lib/access";
+import { runStoppable } from "@/lib/stop";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,9 +56,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   try {
     const message = db.getMessage(claim.messageId);
     const context = message ? `Assistant replied (excerpt): ${message.content.slice(0, 4000)}` : "";
-    const result = await verifyClaim({ llm, model, claim, context, force: true });
-    // The verdict changed, so the message's digest may be stale.
-    await summarizeMessage({ llm, model, messageId: claim.messageId, minImportance });
+    const result = await runStoppable(payload.chat.id, async () => {
+      const result = await verifyClaim({ llm, model, claim, context, force: true });
+      // The verdict changed, so the message's digest may be stale.
+      await summarizeMessage({ llm, model, messageId: claim.messageId, minImportance });
+      return result;
+    });
     return Response.json({ claim: result, message: db.getMessage(claim.messageId), keyStatus: llm.statuses() });
   } catch (err) {
     return jsonError(describeError(err), 502);

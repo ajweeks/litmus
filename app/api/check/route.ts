@@ -7,6 +7,7 @@ import { holdChat, parseChat, releaseChat } from "@/lib/session";
 import { triageProvider } from "@/lib/triage";
 import type { Claim } from "@/lib/types";
 import { hasAccess, unauthorized } from "@/lib/access";
+import { runStoppable } from "@/lib/stop";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,7 +50,7 @@ export async function POST(req: Request) {
   const question = payload.messages.filter((m) => m.role === "user" && m.createdAt <= target.createdAt).pop()?.content ?? "";
 
   return ndjsonResponse(
-    async ({ send, reportOnce }) => {
+    ({ send, reportOnce }) => runStoppable(chatId, async () => {
       const report = (message: string) => reportOnce(message, messageId);
       llm.onKeyStatus = (s) => send({ type: "key_status", ...s });
 
@@ -101,7 +102,7 @@ export async function POST(req: Request) {
       await summarizeMessage({ llm, model: settings.checkerModel, messageId, minImportance: settings.minImportance });
       const done = db.getMessage(messageId);
       if (done) send({ type: "summary", message: done });
-    },
+    }),
     () => releaseChat(chatId),
   );
 }

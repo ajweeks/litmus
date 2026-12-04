@@ -3,6 +3,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { describeToolCall, estimateCost, inputTokens, mainTools } from "../anthropic";
+import { stopOptions } from "../stop";
 import type { ToolActivity } from "../types";
 import type { ReplyArgs, ReplyResult, Usage } from "./types";
 import { addUsage, NO_USAGE } from "./types";
@@ -36,7 +37,7 @@ export async function streamAnthropicReply(client: Anthropic, a: Omit<ReplyArgs,
       ...(a.model === "claude-haiku-5-5"
         ? {}
         : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
-    });
+    }, stopOptions());
     // Tool calls stream their input as JSON fragments; collect them per content block.
     const calls = new Map<number, { id: string; name: string; json: string; streamed?: boolean }>();
     const byToolUseId = new Map<string, ToolActivity>();

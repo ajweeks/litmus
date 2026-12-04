@@ -25,6 +25,8 @@ export function KeysField({
 }) {
   const [draft, setDraft] = useState("");
   const [picked, setPicked] = useState<Provider | "">("");
+  /** The key whose "remove" was clicked and is waiting for confirmation. */
+  const [removing, setRemoving] = useState<Provider | null>(null);
   const problem = keyProblem(draft);
   const detected = problem ? null : detectProvider(draft);
   /** Ambiguous keys (DeepSeek or Alibaba) only offer the providers they could be. */
@@ -60,18 +62,36 @@ export function KeysField({
                   <span className="keys__provider">{PROVIDERS[p].label}</span>
                 </label>
                 <code>{maskKey(keys[p]!)}</code>
-                <button
-                  type="button"
-                  className="link"
-                  aria-label={`Remove ${PROVIDERS[p].label} key`}
-                  onClick={() => {
-                    const next = { ...keys };
-                    delete next[p];
-                    onChange(next);
-                  }}
-                >
-                  remove
-                </button>
+                {removing === p ? (
+                  <span className="keys__confirm" role="group" aria-label={`Remove ${PROVIDERS[p].label} key?`}>
+                    <span>Remove key?</span>
+                    <button
+                      type="button"
+                      className="link danger"
+                      onClick={() => {
+                        const next = { ...keys };
+                        delete next[p];
+                        setRemoving(null);
+                        onChange(next);
+                      }}
+                    >
+                      Remove
+                    </button>
+                    {/* Focus lands on the safe choice, so Enter or Space doesn't delete. */}
+                    <button type="button" className="link" autoFocus onClick={() => setRemoving(null)}>
+                      Cancel
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label={`Remove ${PROVIDERS[p].label} key`}
+                    onClick={() => setRemoving(p)}
+                  >
+                    remove
+                  </button>
+                )}
                 {failed && <small className="keys__failed">{failed.message}</small>}
               </li>
             );

@@ -127,13 +127,29 @@ export async function signInIfExpired(res: Response | null | undefined): Promise
 export const streamChat = (
   body: ReturnType<typeof chatPayload> & { content?: string; correctionRequest?: boolean; settings: Settings },
   onEvent: (e: StreamEvent) => void,
-) => streamEvents("/api/chat", body, onEvent);
+  signal?: AbortSignal,
+) => streamEvents("/api/chat", body, onEvent, signal);
 
 /** POST /api/check: retry fact-checking one answer, with the same events as the chat stream. */
 export const streamCheck = (
   body: ReturnType<typeof chatPayload> & { messageId: string; reextract: boolean; settings: Settings },
   onEvent: (e: StreamEvent) => void,
-) => streamEvents("/api/check", body, onEvent);
+  signal?: AbortSignal,
+) => streamEvents("/api/check", body, onEvent, signal);
+
+/**
+ * Ask the server to stop the model calls working on these chats. Aborting a stream alone doesn't:
+ * the server finishes a reply's checks after the browser leaves.
+ */
+export async function stopChats(chatIds: string[]): Promise<void> {
+  if (!chatIds.length) return;
+  await fetch("/api/stop", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ chatIds }),
+    keepalive: true,
+  }).catch(() => {});
+}
 
 async function streamEvents(url: string, body: object, onEvent: (e: StreamEvent) => void, signal?: AbortSignal) {
   const res = await fetch(url, {

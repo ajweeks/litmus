@@ -11,6 +11,7 @@ import { correctionsNote } from "@/lib/prompts";
 import type { Turn } from "@/lib/llm";
 import type { ChatMessage, ToolActivity } from "@/lib/types";
 import { hasAccess, unauthorized } from "@/lib/access";
+import { runStoppable } from "@/lib/stop";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -103,7 +104,8 @@ export async function POST(req: Request) {
   }
 
   return ndjsonResponse(
-    async ({ send, reportOnce }) => {
+    // POST /api/stop with this chat's id aborts the model calls made here.
+    ({ send, reportOnce }) => runStoppable(chat.id, async () => {
       send({
         type: "meta",
         chatId: chat.id,
@@ -200,7 +202,7 @@ export async function POST(req: Request) {
         const done = db.getMessage(assistant.id);
         if (done) send({ type: "summary", message: done });
       }
-    },
+    }),
     () => releaseChat(chat.id),
   );
 }
