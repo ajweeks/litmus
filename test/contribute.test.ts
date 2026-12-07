@@ -18,6 +18,8 @@ import { DEFAULT_SETTINGS } from "../lib/types";
 
 // The server sits behind a Cloudflare Tunnel, as start.sh runs it: the visitor's address is believed.
 process.env.TRUST_PROXY = "1";
+const SECRET = "0123456789abcdef0123456789abcdef";
+process.env.CONTRIBUTOR_SECRET = SECRET;
 const VISITOR = { "cf-connecting-ip": "203.0.113.7" };
 const from = (ip?: string) => jsonRequest("http://localhost/api/chat", {}, ip ? { "cf-connecting-ip": ip } : {});
 
@@ -76,6 +78,22 @@ describe("contributing to the public stats", () => {
     assert.equal(contributorOf(from("203.0.113.7"), DEFAULT_SETTINGS), null);
     assert.equal(contributorOf(from(), on), null, "no address");
     assert.equal(contributorOf(from("not-an-ip"), on), null);
+  });
+
+  it("keys the hash with CONTRIBUTOR_SECRET, and contributes nothing without a long enough one", () => {
+    const on = { ...DEFAULT_SETTINGS, contribute: true };
+    const withKey = (key: string) => {
+      process.env.CONTRIBUTOR_SECRET = key;
+      try {
+        return contributorOf(from("203.0.113.7"), on);
+      } finally {
+        process.env.CONTRIBUTOR_SECRET = SECRET;
+      }
+    };
+    assert.equal(withKey(SECRET), crypto.createHmac("sha256", SECRET).update("203.0.113.7").digest("hex").slice(0, 32));
+    assert.notEqual(withKey("fedcba9876543210fedcba9876543210"), withKey(SECRET));
+    assert.equal(withKey(""), null);
+    assert.equal(withKey("too-short"), null);
   });
 
   it("ignores the address header without a trusted proxy", () => {

@@ -22,7 +22,9 @@ litmus users choose to contribute. Users pay with their own keys; the stats are 
 - **No triage.** The decision model skips claims it's confident about, which would skew the
   denominator, so triage is off while contributing.
 - **Contributors are network addresses.** A contributor is the visitor's address as Cloudflare
-  reports it (`CF-Connecting-IP`; an IPv6 /64 counts as one), stored only as a keyed hash. It's
+  reports it (`CF-Connecting-IP`; an IPv6 /64 counts as one), stored only as an HMAC keyed with
+  `CONTRIBUTOR_SECRET`, which lives in the environment and never in the database. It's still
+  personal data under GDPR (the key holder can recover addresses), and the README says so. It's
   used to count distinct contributors and to cap how much any one of them can move a number.
   Faking many contributors then takes many addresses, not just a cleared browser.
 - **Publish claims, not conversations.** Aggregates are public; sample claims are shown, but the

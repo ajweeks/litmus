@@ -7,7 +7,6 @@
 // Postgres (for a database shared between users) means reimplementing this file only.
 
 import Database from "better-sqlite3";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type {
@@ -94,12 +93,6 @@ CREATE TABLE IF NOT EXISTS sources (
 );
 CREATE INDEX IF NOT EXISTS sources_claim ON sources(claim_id);
 
--- Random keys the server makes for itself, kept with the data they protect.
-CREATE TABLE IF NOT EXISTS secrets (
-  name TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-);
-
 -- Undirected links between claims that concern the same proposition or topic.
 CREATE TABLE IF NOT EXISTS claim_links (
   a TEXT NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
@@ -175,16 +168,6 @@ const CLAIM_COLUMNS = {
   contributed: "INTEGER NOT NULL DEFAULT 0",
   contributor: "TEXT",
 };
-
-/**
- * A random secret for `name`, made on first use and the same ever after (it lives in the database,
- * so wiping the database makes a new one along with the data it keyed).
- */
-export function serverSecret(name: string): string {
-  const d = getDb();
-  d.prepare("INSERT OR IGNORE INTO secrets (name, value) VALUES (?, ?)").run(name, crypto.randomBytes(32).toString("hex"));
-  return (d.prepare("SELECT value FROM secrets WHERE name = ?").get(name) as { value: string }).value;
-}
 
 export const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 

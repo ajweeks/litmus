@@ -3,7 +3,6 @@
 import crypto from "node:crypto";
 import net from "node:net";
 import { clientAddress } from "./api";
-import { serverSecret } from "./db";
 import type { Settings } from "./types";
 
 /**
@@ -12,15 +11,38 @@ import type { Settings } from "./types";
  * A contributor is the visitor's network address as Cloudflare reports it (CF-Connecting-IP,
  * believed only with TRUST_PROXY=1, see `clientAddress`), so posing as many contributors takes
  * many addresses rather than a cleared browser. An IPv6 visitor is identified by their /64, the
- * block one connection is usually given. Only a keyed hash is stored: unkeyed, every IPv4 address
- * could be hashed and the address read back. Without a trusted proxy there's no address, so
- * nothing is contributed (a local or self-hosted server doesn't feed the public stats).
+ * block one connection is usually given.
+ *
+ * Only an HMAC of the address is stored, keyed with CONTRIBUTOR_SECRET from the environment.
+ * Unkeyed, or with the key in the database beside the hashes, a copy of the database would give
+ * the addresses back by hashing all four billion IPv4 addresses. Without the secret, or without a
+ * trusted proxy (so no address), nothing is contributed: a local or self-hosted server doesn't
+ * feed the public stats unless it's set up to.
  */
 export function contributorOf(req: Request, settings: Settings): string | null {
   if (!settings.contribute) return null;
+  const secret = contributorSecret();
+  if (!secret) return null;
   const who = networkOf(clientAddress(req));
   if (!who) return null;
-  return crypto.createHmac("sha256", serverSecret("contributor")).update(who).digest("hex").slice(0, 32);
+  return crypto.createHmac("sha256", secret).update(who).digest("hex").slice(0, 32);
+}
+
+/** Shortest CONTRIBUTOR_SECRET accepted: 32 characters, e.g. `openssl rand -hex 32` gives 64. */
+const MIN_SECRET = 32;
+let warned = false;
+
+/** The key for contributor hashes, or null (with a warning, once) if it's missing or too short. */
+function contributorSecret(): string | null {
+  const s = process.env.CONTRIBUTOR_SECRET?.trim() ?? "";
+  if (s.length >= MIN_SECRET) return s;
+  if (!warned) {
+    warned = true;
+    console.warn(
+      `A user opted in to the public stats, but CONTRIBUTOR_SECRET is ${s ? "shorter than 32 characters" : "unset"}, so nothing is contributed (see .env.example).`,
+    );
+  }
+  return null;
 }
 
 /** The address, or for IPv6 its /64 prefix; null if it isn't an IP address. */
