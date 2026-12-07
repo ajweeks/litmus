@@ -102,6 +102,8 @@ A claim with `accurate` at or above the threshold (default 0.9, set in Settings)
 
 **The server keeps the claims cache**: SQLite at `data/factcheck.db` (override with `FACTCHECK_DB_PATH`), tables `claims`, `sources` and `claim_links`. Each claim records where it came from, the exact quote and its position in the message, the verdict and sources, links to related and reused claims, tokens and estimated cost, and which models checked it (`Claim` in `lib/types.ts`).
 
+**Public stats (opt-in).** Every claim also records the model whose answer it came from (`answer_model`). With *Contribute to the public stats* on (Settings → Usage and data), the claim is marked `contributed` along with who contributed it: the visitor's address from Cloudflare (`CF-Connecting-IP`, or its /64 for IPv6), stored only as an HMAC keyed with a random secret kept in the database (`lib/contribute.ts`). The hash never leaves the server. Addresses are only believed behind a trusted proxy (`TRUST_PROXY=1`, which `start.sh` sets), so without one nothing is contributed. Triage is off while contributing, so every contributed claim gets the full check. What the stats are for: [docs/hallucination-index.md](docs/hallucination-index.md).
+
 ### API
 
 | | |
@@ -153,6 +155,7 @@ lib/prompts.ts              every prompt
 lib/llm/, lib/providers.ts  provider clients behind one interface; keys from the request
 lib/models.ts               the model list and prices
 lib/triage.ts               decision-model triage
+lib/contribute.ts           opting in to the public stats
 lib/sources.ts              checking source quotes against the page (HTML and PDF)
 lib/safeFetch.ts            fetching model-chosen URLs safely
 lib/db.ts                   SQLite storage (the only file to replace for Postgres)

@@ -91,6 +91,10 @@ export interface Claim {
   triageAudit: boolean;
   extractorModel: string;
   verifierModel: string | null;
+  /** The model whose answer the claim was taken from (null for claims from before this was kept). */
+  answerModel: string | null;
+  /** The user opted in to the public stats when this claim was checked. */
+  contributed: boolean;
   inputTokens: number;
   outputTokens: number;
   searchCount: number;
@@ -186,6 +190,8 @@ export interface Settings {
   disabledKeys: Provider[];
   /** OpenRouter models ("vendor/model") to list in the model menus. */
   openrouterModels: string[];
+  /** Count this browser's checked claims in the public stats (docs/hallucination-index.md). Turns triage off. */
+  contribute: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -200,6 +206,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showSupported: false,
   disabledKeys: [],
   openrouterModels: [],
+  contribute: false,
 };
 
 

@@ -12,6 +12,7 @@ import type { Turn } from "@/lib/llm";
 import type { ChatMessage, ToolActivity } from "@/lib/types";
 import { hasAccess, unauthorized } from "@/lib/access";
 import { runStoppable } from "@/lib/stop";
+import { contributorOf, effectiveSettings } from "@/lib/contribute";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,8 +41,10 @@ export async function POST(req: Request) {
     if (err instanceof BadRequest) return jsonError(err.message, err.status);
     throw err;
   }
-  const settings = parseSettings(body.settings, { needMain: true });
-  if (!settings) return jsonError("Invalid settings.");
+  const parsed = parseSettings(body.settings, { needMain: true });
+  if (!parsed) return jsonError("Invalid settings.");
+  const settings = effectiveSettings(parsed);
+  const contributor = contributorOf(req, settings);
 
   // Both models' providers need a key before anything is saved.
   const llm = llmFromRequest(req);
@@ -137,6 +140,8 @@ export async function POST(req: Request) {
         },
         chatId: chat.id,
         messageId: assistant.id,
+        answerModel: settings.mainModel,
+        contributor,
         userQuestion: question,
         userFocus: focus,
         emit: (claim) => send({ type: "claim", claim }),
@@ -152,6 +157,8 @@ export async function POST(req: Request) {
       let thinkingMs: number | null = null;
       let activity: ToolActivity[] = [];
       let failed = false;
+      /** The model that actually answered, when the provider reports a different one than was asked for. */
+      let answeredBy: string | null = null;
       try {
         const result = await streamReply(llm, {
           model: settings.mainModel,
@@ -178,7 +185,10 @@ export async function POST(req: Request) {
           onUsage: (u) => db.setMessageUsage(assistant.id, u.inputTokens + u.outputTokens, u.costUsd),
         });
         if (result.refused && !text) text = DECLINED;
-        if (result.model && result.model !== settings.mainModel) db.setMessageModel(assistant.id, result.model);
+        if (result.model && result.model !== settings.mainModel) {
+          answeredBy = result.model;
+          db.setMessageModel(assistant.id, result.model);
+        }
       } catch (err) {
         failed = true;
         reportOnce(describeError(err));
@@ -208,6 +218,8 @@ export async function POST(req: Request) {
       // 3. Keep the stream open until every claim from this reply has a verdict,
       //    then write the one-line digest if anything needs correcting.
       await Promise.all([pipeline.finish(), titling]);
+      // Claims are extracted while the reply streams, before the provider says which model answered.
+      if (answeredBy) db.setAnswerModel(chat.id, assistant.id, answeredBy);
       if (text) {
         await summarizeMessage({ llm, model: settings.checkerModel, messageId: assistant.id, minImportance: settings.minImportance });
         const done = db.getMessage(assistant.id);

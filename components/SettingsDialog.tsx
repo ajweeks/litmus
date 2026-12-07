@@ -373,55 +373,60 @@ export function SettingsDialog({
             </fieldset>
 
             <h3>Triage (experimental)</h3>
-            <label className="field">
-              <span>Decision model</span>
-              <input
-                list="decision-models"
-                value={s.triageModel}
-                onChange={(e) => set("triageModel", e.target.value.trim())}
-                placeholder="Off"
-                spellCheck={false}
-              />
-              <datalist id="decision-models">
-                {DECISION_MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </datalist>
-              <small>
-                Skips the web check for claims it rates likely accurate. Uses an OpenRouter key, or a TypeSafe key for{" "}
-                <code>jev-*</code> ids.
-              </small>
-            </label>
-            {s.triageModel && (
-              <div className="row">
-                <label className="field">
-                  <span>Skip check above</span>
-                  <input
-                    type="number"
-                    min={50}
-                    max={100}
-                    step={1}
-                    value={Math.round(s.triageThreshold * 100)}
-                    onChange={(e) => set("triageThreshold", Number(e.target.value) / 100)}
-                  />
-                  <small>% confidence</small>
-                </label>
-                <label className="field">
-                  <span>Audit anyway</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={Math.round(s.auditRate * 100)}
-                    onChange={(e) => set("auditRate", Number(e.target.value) / 100)}
-                  />
-                  <small>% of skips, checked at random</small>
-                </label>
-              </div>
+            {s.contribute && (
+              <p className="settings__note">Off while you contribute to the public stats, so every claim gets checked.</p>
             )}
+            <fieldset className="settings__group" disabled={s.contribute}>
+              <label className="field">
+                <span>Decision model</span>
+                <input
+                  list="decision-models"
+                  value={s.triageModel}
+                  onChange={(e) => set("triageModel", e.target.value.trim())}
+                  placeholder="Off"
+                  spellCheck={false}
+                />
+                <datalist id="decision-models">
+                  {DECISION_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </datalist>
+                <small>
+                  Skips the web check for claims it rates likely accurate. Uses an OpenRouter key, or a TypeSafe key for{" "}
+                  <code>jev-*</code> ids.
+                </small>
+              </label>
+              {s.triageModel && (
+                <div className="row">
+                  <label className="field">
+                    <span>Skip check above</span>
+                    <input
+                      type="number"
+                      min={50}
+                      max={100}
+                      step={1}
+                      value={Math.round(s.triageThreshold * 100)}
+                      onChange={(e) => set("triageThreshold", Number(e.target.value) / 100)}
+                    />
+                    <small>% confidence</small>
+                  </label>
+                  <label className="field">
+                    <span>Audit anyway</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={Math.round(s.auditRate * 100)}
+                      onChange={(e) => set("auditRate", Number(e.target.value) / 100)}
+                    />
+                    <small>% of skips, checked at random</small>
+                  </label>
+                </div>
+              )}
+            </fieldset>
           </>
         )}
 
@@ -463,6 +468,17 @@ export function SettingsDialog({
                 "No chats saved in this browser yet."
               )}
             </p>
+            <label className="toggle">
+              <input type="checkbox" checked={s.contribute} onChange={(e) => set("contribute", e.target.checked)} />
+              <span>
+                Contribute to the public stats
+                <small>
+                  Counts the claims checked in your chats towards public error rates per model. Only the claims and
+                  verdicts are used, never your questions or chats. You're told apart from other contributors by a
+                  scrambled form of your network address, never the address itself. Triage is off while this is on.
+                </small>
+              </span>
+            </label>
             <button type="button" className="link danger settings__clear" onClick={() => setClearing(true)}>
               Clear all data…
             </button>

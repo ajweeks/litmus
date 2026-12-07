@@ -109,6 +109,7 @@ export function parseSettings(raw: unknown, opts: { needMain: boolean }): Settin
     showSupported: bool(r.showSupported, d.showSupported),
     disabledKeys: strings(r.disabledKeys, PROVIDER_IDS.length).filter((p): p is Provider => (PROVIDER_IDS as string[]).includes(p)),
     openrouterModels: strings(r.openrouterModels, 50),
+    contribute: bool(r.contribute, d.contribute),
   };
 }
 

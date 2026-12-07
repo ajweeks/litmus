@@ -35,6 +35,7 @@ LLMs are notorious for providing false information, often in a very convincing m
 - **Chats stay in your browser.** They're sent to the server with each message and discarded once the reply is done, and clearing your browser's site data deletes them.
 - **Your API keys stay in your browser** too. They pass through the server to reach the provider and are never stored there.
 - **Checked claims are kept** on the server in the claim database, so that a claim that's already been checked recently doesn't need a new search. On [litmus.ajweeks.com](https://litmus.ajweeks.com) these are kept separate between users.
+- **Contributing to the public stats is opt-in** (Settings → Usage and data). Your checked claims are then counted towards public error rates per model. To tell contributors apart, the server stores a keyed hash of your network address, never the address itself. Hashed or not, that's still personal data, so the key is kept apart from the database. Your questions and chats are never used.
 
 ## Limitations
 

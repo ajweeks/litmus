@@ -7,6 +7,7 @@
 // Postgres (for a database shared between users) means reimplementing this file only.
 
 import Database from "better-sqlite3";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type {
@@ -45,6 +46,9 @@ const claimsTable = (name: string) => `CREATE TABLE IF NOT EXISTS ${name} (
   triage_audit INTEGER NOT NULL DEFAULT 0,
   extractor_model TEXT NOT NULL,
   verifier_model TEXT,
+  answer_model TEXT,
+  contributed INTEGER NOT NULL DEFAULT 0,
+  contributor TEXT,
   input_tokens INTEGER NOT NULL DEFAULT 0,
   output_tokens INTEGER NOT NULL DEFAULT 0,
   search_count INTEGER NOT NULL DEFAULT 0,
@@ -89,6 +93,12 @@ CREATE TABLE IF NOT EXISTS sources (
   retrieved INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sources_claim ON sources(claim_id);
+
+-- Random keys the server makes for itself, kept with the data they protect.
+CREATE TABLE IF NOT EXISTS secrets (
+  name TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 
 -- Undirected links between claims that concern the same proposition or topic.
 CREATE TABLE IF NOT EXISTS claim_links (
@@ -161,7 +171,20 @@ const CLAIM_COLUMNS = {
   triage_confidence: "REAL",
   triage_model: "TEXT",
   triage_audit: "INTEGER NOT NULL DEFAULT 0",
+  answer_model: "TEXT",
+  contributed: "INTEGER NOT NULL DEFAULT 0",
+  contributor: "TEXT",
 };
+
+/**
+ * A random secret for `name`, made on first use and the same ever after (it lives in the database,
+ * so wiping the database makes a new one along with the data it keyed).
+ */
+export function serverSecret(name: string): string {
+  const d = getDb();
+  d.prepare("INSERT OR IGNORE INTO secrets (name, value) VALUES (?, ?)").run(name, crypto.randomBytes(32).toString("hex"));
+  return (d.prepare("SELECT value FROM secrets WHERE name = ?").get(name) as { value: string }).value;
+}
 
 export const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
@@ -310,6 +333,9 @@ type ClaimRow = {
   triage_audit: number;
   extractor_model: string;
   verifier_model: string | null;
+  answer_model: string | null;
+  contributed: number;
+  contributor: string | null;
   input_tokens: number;
   output_tokens: number;
   search_count: number;
@@ -365,6 +391,8 @@ function hydrate(rows: ClaimRow[]): Claim[] {
     triageAudit: !!r.triage_audit,
     extractorModel: r.extractor_model,
     verifierModel: r.verifier_model,
+    answerModel: r.answer_model,
+    contributed: !!r.contributed,
     inputTokens: r.input_tokens,
     outputTokens: r.output_tokens,
     searchCount: r.search_count,
@@ -459,15 +487,20 @@ export function recentVerifiedClaims(limit = 40): Pick<Claim, "id" | "claim" | "
 export type NewClaim = Pick<
   Claim,
   "chatId" | "messageId" | "quote" | "startOffset" | "endOffset" | "claim" | "category" | "strictness" | "extractorModel" | "duplicateOf"
->;
+> & {
+  /** The model whose answer the claim was taken from. */
+  answerModel?: string | null;
+  /** Set when the user opted in to the public stats: their contributor hash (`contributorOf` in lib/contribute.ts). */
+  contributor?: string | null;
+};
 
 export function insertClaim(c: NewClaim): Claim {
   const id = newId("clm");
   getDb()
     .prepare(
       `INSERT INTO claims (id, chat_id, message_id, quote, start_offset, end_offset, claim, category, strictness,
-        status, duplicate_of, extractor_model, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+        status, duplicate_of, extractor_model, answer_model, contributed, contributor, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -481,6 +514,9 @@ export function insertClaim(c: NewClaim): Claim {
       c.strictness,
       c.duplicateOf,
       c.extractorModel,
+      c.answerModel ?? null,
+      c.contributor ? 1 : 0,
+      c.contributor ?? null,
       Date.now(),
     );
   return getClaim(id)!;
@@ -558,6 +594,14 @@ export function setTriage(id: string, t: { confidence: number; model: string; au
         status = CASE WHEN ? THEN 'skipped' ELSE status END WHERE id = ?`,
     )
     .run(t.confidence, t.model, t.audit ? 1 : 0, t.skip ? 1 : 0, id);
+}
+
+/**
+ * Correct the answer model on a message's claims, when the provider reports that a different
+ * model answered than the one asked for (claims are extracted before the reply finishes).
+ */
+export function setAnswerModel(chatId: string, messageId: string, model: string) {
+  getDb().prepare("UPDATE claims SET answer_model = ? WHERE chat_id = ? AND message_id = ?").run(model, chatId, messageId);
 }
 
 /** Mark an older verdict as replaced by a newer verification of the same proposition. */

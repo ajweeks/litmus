@@ -1796,6 +1796,23 @@ mark.claim.is-active {
 .settings__clear {
   align-self: flex-start;
 }
+.settings__group {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.settings__group:disabled {
+  opacity: 0.5;
+}
+.settings__note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
 
 .dialog__actions {
   align-items: center;

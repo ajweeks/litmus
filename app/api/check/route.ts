@@ -11,12 +11,14 @@ import {
   verifyClaim,
 } from "@/lib/factcheck";
 import { llmFromRequest, MissingKeyError } from "@/lib/llm";
+import { isMainModel } from "@/lib/models";
 import { ndjsonResponse } from "@/lib/ndjson";
 import { holdChat, parseChat, releaseChat } from "@/lib/session";
 import { triageProvider } from "@/lib/triage";
 import type { Claim } from "@/lib/types";
 import { hasAccess, unauthorized } from "@/lib/access";
 import { runStoppable } from "@/lib/stop";
+import { contributorOf, effectiveSettings } from "@/lib/contribute";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,8 +40,10 @@ export async function POST(req: Request) {
     if (err instanceof BadRequest) return jsonError(err.message, err.status);
     throw err;
   }
-  const settings = parseSettings(body.settings, { needMain: false });
-  if (!settings) return jsonError("Invalid settings.");
+  const parsed = parseSettings(body.settings, { needMain: false });
+  if (!parsed) return jsonError("Invalid settings.");
+  const settings = effectiveSettings(parsed);
+  const contributor = contributorOf(req, settings);
   const payload = parseChat(body);
   const target = payload && isId(body.messageId) ? payload.messages.find((m) => m.id === body.messageId && m.role === "assistant") : null;
   if (!payload || !target) return jsonError("Invalid chat.");
@@ -97,6 +101,9 @@ export async function POST(req: Request) {
           },
           chatId,
           messageId,
+          // The browser's copy of the chat says which model answered: keep it only if it names a real one.
+          answerModel: target.model && isMainModel(target.model) ? target.model : null,
+          contributor,
           userQuestion: question,
           userFocus: focus,
           emit: (claim) => send({ type: "claim", claim }),

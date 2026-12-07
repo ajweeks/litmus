@@ -77,6 +77,10 @@ export interface ExtractArgs extends WithLlm {
   passageOffset: number;
   /** Quotes already extracted from this message (when retrying): claims for them are skipped. */
   skipQuotes?: Set<string>;
+  /** The model that wrote the answer, recorded on each claim for the public stats. */
+  answerModel?: string | null;
+  /** Contributor hash when the user opted in to the public stats (`lib/contribute.ts`). */
+  contributor?: string | null;
 }
 
 /** A quote reduced to its words, for spotting the same span extracted twice. */
@@ -142,6 +146,8 @@ export async function extractClaims(a: ExtractArgs): Promise<Claim[]> {
       strictness: a.strictness,
       extractorModel: a.model,
       duplicateOf,
+      answerModel: a.answerModel,
+      contributor: a.contributor,
     });
     for (const rel of item.related_ids.slice(0, LIMITS.relatedIds)) if (knownIds.has(rel)) db.linkClaims(claim.id, rel);
     if (duplicateOf) db.linkClaims(claim.id, duplicateOf);
@@ -602,6 +608,10 @@ export function createPipeline(opts: {
   onError?: (message: string) => void;
   /** Quotes already extracted from this message, when re-checking it. */
   skipQuotes?: Set<string>;
+  /** The model that wrote the answer, recorded on each claim. */
+  answerModel?: string | null;
+  /** Contributor hash when the user opted in to the public stats (`lib/contribute.ts`). */
+  contributor?: string | null;
 }) {
   const limit = semaphore(4);
   const tasks: Promise<unknown>[] = [];
