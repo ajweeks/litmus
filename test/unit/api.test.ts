@@ -42,13 +42,12 @@ describe("parseSettings", () => {
   });
   it("clamps numbers and drops wrong types", () => {
     const s = parseSettings(
-      { triageThreshold: 7, auditRate: -1, queueCorrections: "yes", mainTools: false, disabledKeys: ["openai", "bogus", 3], openrouterModels: "x" },
+      { triageThreshold: 7, auditRate: -1, queueCorrections: "yes", disabledKeys: ["openai", "bogus", 3], openrouterModels: "x" },
       { needMain: false },
     )!;
     assert.equal(s.triageThreshold, 1);
     assert.equal(s.auditRate, 0);
     assert.equal(s.queueCorrections, DEFAULT_SETTINGS.queueCorrections);
-    assert.equal(s.mainTools, false);
     assert.deepEqual(s.disabledKeys, ["openai"]);
     assert.deepEqual(s.openrouterModels, []);
   });

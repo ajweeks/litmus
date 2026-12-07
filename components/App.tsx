@@ -10,6 +10,7 @@ import {
   loadKeys,
   loadSettings,
   loadSidebar,
+  isFirstVisit,
   saveKeys,
   saveSettings,
   saveSidebar,
@@ -33,7 +34,8 @@ import { UsageMeter, modelLabel } from "./UsageMeter";
 import { AboutDialog } from "./AboutDialog";
 import { BugReportDialog } from "./BugReportDialog";
 import { MODELS, OPENROUTER_PREFIX, openRouterSlug, providerOf } from "@/lib/models";
-import { SettingsDialog } from "./SettingsDialog";
+import { SettingsDialog, type SettingsPage } from "./SettingsDialog";
+import { Welcome, pickGreeting } from "./Welcome";
 import { isPending } from "./status";
 
 const NO_MESSAGES: ChatMessage[] = [];
@@ -57,7 +59,8 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
       saveKeyFailures(next);
       return next;
     });
-  const [showSettings, setShowSettings] = useState(false);
+  /** Settings is open, optionally on one of its pages or with the API key box picked out. */
+  const [showSettings, setShowSettings] = useState<false | { page?: SettingsPage; highlightKeys?: boolean }>(false);
   const [showAbout, setShowAbout] = useState(false);
   const [showBugReport, setShowBugReport] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -89,6 +92,8 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [activeClaimId, setActiveClaimId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  /** The empty screen's greeting for a returning visitor; null on a first visit, undefined until known. */
+  const [greeting, setGreeting] = useState<string | null | undefined>(undefined);
 
   const openStreams = useRef(0);
   /** ID of the send that currently owns the busy/streaming state. */
@@ -149,6 +154,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
     setKeys(loadKeys());
     setKeyFailures(loadKeyFailures());
     setKeysLoaded(true);
+    setGreeting(isFirstVisit() ? null : pickGreeting());
     const id = new URLSearchParams(location.search).get("c");
     store.load().then(() => {
       if (!id) return;
@@ -320,7 +326,6 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
     } catch (err) {
       // Stopped: not an error. Once the reply had started, what arrived of it stays.
       const stopped = request.signal.aborted;
-      if (!stopped) setError(err instanceof Error ? err.message : String(err));
       // A failed retry keeps its message (and retry button); a new message goes back to the composer.
       if (!retryId && !(stopped && assistantId)) {
         update((d) => ({ ...d, messages: d.messages.filter((x) => x.id !== tempId) }));
@@ -331,6 +336,8 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
         }
         if (!correctionRequest) setDraft(content);
       }
+      // After the clean-up above: leaving a failed new chat clears the error, and this one must show.
+      if (!stopped) setError(err instanceof Error ? err.message : String(err));
     } finally {
       openStreams.current--;
       request.done();
@@ -656,7 +663,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
         </nav>
         <div className="sidebar__foot">
           <Link href={chatId ? `/claims?from=${encodeURIComponent(`/?c=${chatId}`)}` : "/claims"}>Claims database</Link>
-          <button className="link" onClick={() => setShowSettings(true)}>
+          <button className="link" onClick={() => setShowSettings({})}>
             Settings
           </button>
           <button className="link" onClick={() => setShowAbout(true)}>
@@ -704,18 +711,21 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
         </header>
 
         {empty ? (
-          <div className="hero">
-            <h1>
-              Ask anything. <span className="accent">We&rsquo;ll check the answer.</span>
-            </h1>
-            <p className="muted">
-              A second model pulls the claims out of every reply, checks them against web sources, and marks what it
-              finds in the margin.
-            </p>
-            <button className="hero__models" onClick={() => setShowSettings(true)} title="Change models">
-              {modelLabel(settings.mainModel)} <span className="sep">→</span> checked by {modelLabel(settings.checkerModel)}
-            </button>
-          </div>
+          <Welcome
+            greeting={greeting}
+            needsKey={keysLoaded && !hasKeys}
+            anyKey={Object.keys(keys).length > 0}
+            missingProvider={missing}
+            missingModelLabel={modelLabel(missingModel)}
+            switchedOff={!!keys[missing]}
+            models={
+              <button className="hero__models" onClick={() => setShowSettings({})} title="Change models">
+                {modelLabel(settings.mainModel)} <span className="sep">→</span> checked by{" "}
+                {modelLabel(settings.checkerModel)}
+              </button>
+            }
+            onAddKey={() => setShowSettings({ highlightKeys: true })}
+          />
         ) : (
           <div className="thread">
             <TurnRail messages={messages} onJump={() => (followRef.current = false)} />
@@ -748,13 +758,19 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
 
         <div className="composer-wrap">
           {error && (
-            <div className="error" onClick={() => setError(null)}>
-              {error}
-            </div>
+            <ErrorBanner
+              message={error}
+              onDismiss={() => setError(null)}
+              onOpenSettings={(open) => {
+                setError(null);
+                setShowSettings(open);
+              }}
+            />
           )}
-          {keysLoaded && !hasKeys && (
+          {/* On the empty screen the welcome text already asks for one. */}
+          {keysLoaded && !hasKeys && !empty && (
             <div className="notice">
-              <button className="link" onClick={() => setShowSettings(true)}>
+              <button className="link" onClick={() => setShowSettings({})}>
                 {Object.keys(keys).length ? `Add or switch on a ${PROVIDERS[missing].label} key` : "Add an API key"}
               </button>{" "}
               {Object.keys(keys).length ? `for ${modelLabel(missingModel)}, or pick another model.` : "to start."}
@@ -832,7 +848,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
             </button>
           </form>
           {!empty && (
-            <UsageMeter messages={messages} claims={[...claims.values()]} onClick={() => setShowSettings(true)} />
+            <UsageMeter messages={messages} claims={[...claims.values()]} onClick={() => setShowSettings({})} />
           )}
         </div>
       </main>
@@ -841,6 +857,8 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
       {showBugReport && <BugReportDialog onClose={() => setShowBugReport(false)} />}
       {showSettings && (
         <SettingsDialog
+          highlightKeys={showSettings.highlightKeys}
+          initialPage={showSettings.page}
           settings={settings}
           keys={keys}
           keyFailures={keyFailures}
@@ -855,6 +873,54 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** Where in Settings an error can be fixed: triage on its own page, keys on the main one. */
+function settingsFor(message: string): { page?: SettingsPage; highlightKeys?: boolean } | null {
+  if (/^Triage\b/.test(message)) return { page: "checking" };
+  if (/\bSettings\b|API key/.test(message)) return { highlightKeys: /\bkey\b/i.test(message) };
+  return null;
+}
+
+/** The latest error above the composer. One that Settings can fix opens it when clicked. */
+function ErrorBanner({
+  message,
+  onDismiss,
+  onOpenSettings,
+}: {
+  message: string;
+  onDismiss: () => void;
+  onOpenSettings: (open: { page?: SettingsPage; highlightKeys?: boolean }) => void;
+}) {
+  const fix = settingsFor(message);
+  return (
+    <div className={`error${fix ? " error--actionable" : ""}`} role="alert" onClick={() => (fix ? onOpenSettings(fix) : onDismiss())}>
+      <span className="error__text">{message}</span>
+      {fix && (
+        <button
+          type="button"
+          className="error__action"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenSettings(fix);
+          }}
+        >
+          Open settings
+        </button>
+      )}
+      <button
+        type="button"
+        className="error__close"
+        aria-label="Dismiss"
+        onClick={(e) => {
+          e.stopPropagation();
+          onDismiss();
+        }}
+      >
+        ×
+      </button>
     </div>
   );
 }

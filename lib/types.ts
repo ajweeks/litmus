@@ -180,8 +180,6 @@ export interface Settings {
   auditRate: number;
   /** Queue unsent corrections to go out with the next message (the button still sends them right away). */
   queueCorrections: boolean;
-  /** Let the main model search the web, fetch pages and run code. */
-  mainTools: boolean;
   /** Also show supported claims in the margin, not only problems. */
   showSupported: boolean;
   /** Keys kept but switched off: not sent, and their models can't be picked. */
@@ -199,7 +197,6 @@ export const DEFAULT_SETTINGS: Settings = {
   triageThreshold: 0.9,
   auditRate: 0.1,
   queueCorrections: true,
-  mainTools: true,
   showSupported: false,
   disabledKeys: [],
   openrouterModels: [],

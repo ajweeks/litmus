@@ -12,12 +12,15 @@ import { PROVIDER_IDS, PROVIDERS, candidateProviders, detectProvider, keyProblem
 export function KeysField({
   keys,
   disabled,
+  highlight,
   failures,
   onChange,
   onToggle,
 }: {
   keys: ApiKeys;
   disabled: Provider[];
+  /** Focus the paste box and briefly pick it out, for someone sent here to add their first key. */
+  highlight?: boolean;
   /** Keys that didn't work the last time they were used, and why. */
   failures: KeyFailures;
   onChange: (k: ApiKeys) => void;
@@ -98,9 +101,10 @@ export function KeysField({
           })}
         </ul>
       )}
-      <div className="keys__add">
+      <div className={`keys__add${highlight ? " is-highlighted" : ""}`}>
         <input
           type="password"
+          autoFocus={highlight}
           value={draft}
           aria-invalid={!!problem}
           onChange={(e) => {
@@ -147,8 +151,7 @@ export function KeysField({
           <small className="keys__warn">Not recognised. Pick the provider it&rsquo;s for.</small>
         ))}
       <small>
-        Works with {PROVIDER_IDS.map((p) => PROVIDERS[p].label).join(", ")}. Keys stay in this browser and are sent
-        only with your own requests; the server never stores them.
+        Works with {PROVIDER_IDS.map((p) => PROVIDERS[p].label).join(", ")}. Keys stay in this browser.
       </small>
     </div>
   );

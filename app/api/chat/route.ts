@@ -157,7 +157,8 @@ export async function POST(req: Request) {
           model: settings.mainModel,
           system: MAIN_SYSTEM,
           history,
-          tools: settings.mainTools,
+          // The chat model can always search the web, fetch pages and run code (where its provider can).
+          tools: true,
           onThinking: (delta) => {
             thinkingStart ??= Date.now();
             thinking += delta;

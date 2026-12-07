@@ -106,7 +106,6 @@ export function parseSettings(raw: unknown, opts: { needMain: boolean }): Settin
     triageThreshold: clamp01(r.triageThreshold, d.triageThreshold),
     auditRate: clamp01(r.auditRate, d.auditRate),
     queueCorrections: bool(r.queueCorrections, d.queueCorrections),
-    mainTools: bool(r.mainTools, d.mainTools),
     showSupported: bool(r.showSupported, d.showSupported),
     disabledKeys: strings(r.disabledKeys, PROVIDER_IDS.length).filter((p): p is Provider => (PROVIDER_IDS as string[]).includes(p)),
     openrouterModels: strings(r.openrouterModels, 50),

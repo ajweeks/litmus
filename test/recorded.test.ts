@@ -40,7 +40,7 @@ function keyHeaders(): Record<string, string> {
 
 /** The conversations to record. Add a case, record it, commit the cassette. */
 const CASES: { name: string; content: string; settings: Record<string, unknown> }[] = [
-  { name: "eiffel-haiku", content: "How tall is the Eiffel Tower, and when was it finished?", settings: { mainModel: "claude-haiku-5-5", mainTools: false } },
+  { name: "eiffel-haiku", content: "How tall is the Eiffel Tower, and when was it finished?", settings: { mainModel: "claude-haiku-5-5" } },
 ];
 
 describe("recorded chat turns", () => {

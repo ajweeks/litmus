@@ -83,6 +83,20 @@ export function loadSidebar(): { width: number; collapsed: boolean } {
 }
 export const saveSidebar = (v: { width: number; collapsed: boolean }) => write(SIDEBAR_STORAGE, JSON.stringify(v));
 
+const VISITED_STORAGE = "factcheck.visited";
+let firstVisitThisLoad: boolean | undefined;
+/**
+ * Whether this is the first time litmus has been opened in this browser. The answer is fixed for
+ * the page load, so calling it again (React runs effects twice in development) doesn't flip it.
+ */
+export function isFirstVisit(): boolean {
+  if (firstVisitThisLoad === undefined) {
+    firstVisitThisLoad = read(VISITED_STORAGE) !== "1";
+    write(VISITED_STORAGE, "1");
+  }
+  return firstVisitThisLoad;
+}
+
 /** One header per stored, switched-on key: x-key-anthropic, x-key-openai, ... */
 export function authHeaders(): Record<string, string> {
   return Object.fromEntries(
@@ -92,7 +106,7 @@ export function authHeaders(): Record<string, string> {
 
 /** Forget this browser's keys and settings, and optionally every saved chat. */
 export async function clearLocalData(opts: { chats: boolean }) {
-  for (const k of [KEYS_STORAGE, SETTINGS_STORAGE, SIDEBAR_STORAGE, KEY_FAILURES_STORAGE, ...LEGACY_KEYS.map(([name]) => name)])
+  for (const k of [KEYS_STORAGE, SETTINGS_STORAGE, SIDEBAR_STORAGE, KEY_FAILURES_STORAGE, VISITED_STORAGE, ...LEGACY_KEYS.map(([name]) => name)])
     write(k, null);
   if (opts.chats) await clearChats();
 }

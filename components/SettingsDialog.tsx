@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Importance, Settings, Strictness } from "@/lib/types";
 import { DECISION_MODELS } from "@/lib/triage";
 import { MODELS, OPENROUTER_PREFIX, isOpenRouterModel, openRouterSlug, providerOf } from "@/lib/models";
@@ -130,7 +130,6 @@ function OpenRouterModels({ value, onChange }: { value: string[]; onChange: (v: 
   };
   return (
     <div className="field">
-      <span>OpenRouter models</span>
       {value.length > 0 && (
         <ul className="keys">
           {value.map((id) => {
@@ -185,7 +184,21 @@ function OpenRouterModels({ value, onChange }: { value: string[]; onChange: (v: 
   );
 }
 
+/** The sub-pages behind the main page, which holds only keys and models. */
+export type SettingsPage = "main" | "openrouter" | "checking" | "display" | "data";
+type Page = SettingsPage;
+const PAGE_TITLES: Record<Exclude<Page, "main">, string> = {
+  openrouter: "OpenRouter models",
+  checking: "What gets checked",
+  display: "Display",
+  data: "Usage and data",
+};
+
 interface Props {
+  /** Pick out the API key box (opened from "Add an API key"). */
+  highlightKeys?: boolean;
+  /** The page to open on (e.g. triage settings, from a triage error). */
+  initialPage?: SettingsPage;
   settings: Settings;
   keys: ApiKeys;
   /** Keys a provider rejected on their last use. */
@@ -194,7 +207,16 @@ interface Props {
   onClose: () => void;
 }
 
-export function SettingsDialog({ settings, keys: savedKeys, keyFailures, onSave, onClose }: Props) {
+export function SettingsDialog({
+  highlightKeys,
+  initialPage = "main",
+  settings,
+  keys: savedKeys,
+  keyFailures,
+  onSave,
+  onClose,
+}: Props) {
+  const [page, setPage] = useState<Page>(initialPage);
   const [s, setS] = useState(settings);
   const [keys, setKeys] = useState(savedKeys);
   const total = store.totalUsage();
@@ -228,182 +250,226 @@ export function SettingsDialog({ settings, keys: savedKeys, keyFailures, onSave,
     );
 
   // Every change is saved as it's made, with a brief "Saved".
-  const first = useRef(true);
+  // Compared with what the dialog opened with (not a first-run flag, which React's dev mode runs twice).
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    if (s === settings && keys === savedKeys) return;
     onSave(s, keys);
     setSavedAt(Date.now());
     const t = setTimeout(() => setSavedAt(null), 2000);
     return () => clearTimeout(t);
   }, [s, keys]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const level = LEVELS[levelOf(s)];
+  /** A row on the main page that opens a sub-page, with its current value. */
+  const entry = (to: Exclude<Page, "main">, value: string) => (
+    <button type="button" className="settings__entry" onClick={() => setPage(to)}>
+      <span>{PAGE_TITLES[to]}</span>
+      <span className="settings__value">{value}</span>
+      <span className="settings__chevron" aria-hidden>
+        ›
+      </span>
+    </button>
+  );
+
   return (
     <div className="overlay" onClick={onClose}>
       <form
-        className="dialog"
+        className="dialog settings"
+        aria-label={page === "main" ? "Settings" : PAGE_TITLES[page]}
         onClick={(e) => e.stopPropagation()}
         // Enter in a field mustn't close the dialog; everything is already saved.
         onSubmit={(e) => e.preventDefault()}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || clearing) return;
+          e.preventDefault();
+          if (page === "main") onClose();
+          else setPage("main");
+        }}
       >
-        <h2>Settings</h2>
-        {total.chats > 0 && (
-          <p className="spend" title="Estimated from list prices, across the chats saved in this browser">
-            Spent {formatCost(total.mainUsd + total.checkUsd)} over {total.chats} chat
-            {total.chats === 1 ? "" : "s"}: {formatCost(total.mainUsd)} answering, {formatCost(total.checkUsd)} checking.
-          </p>
+        {page === "main" ? (
+          <h2>Settings</h2>
+        ) : (
+          <div className="settings__head">
+            {/* Focus lands here on entering a page, so Enter or Escape goes straight back. */}
+            <button type="button" className="btn btn--ghost settings__back" onClick={() => setPage("main")} autoFocus>
+              <span aria-hidden>‹</span> Back to settings
+            </button>
+            <h2>{PAGE_TITLES[page]}</h2>
+          </div>
         )}
 
-        <KeysField
-          keys={keys}
-          disabled={s.disabledKeys}
-          // A key replaced in this dialog hasn't been tried yet.
-          failures={Object.fromEntries(
-            Object.entries(keyFailures).filter(([p]) => keys[p as Provider] === savedKeys[p as Provider]),
-          )}
-          onChange={changeKeys}
-          onToggle={toggleKey}
-        />
-
-        <div className="row">
-          <label className="field">
-            <span>Chat model</span>
-            <ModelSelect
-              value={s.mainModel}
-              use="main"
-              usable={usable}
-              keys={keys}
-              openrouter={s.openrouterModels}
-              onChange={(v) => set("mainModel", v)}
-            />
-          </label>
-          <label className="field">
-            <span>Fact-check model</span>
-            <ModelSelect
-              value={s.checkerModel}
-              use="checker"
-              usable={usable}
-              keys={keys}
-              openrouter={s.openrouterModels}
-              onChange={(v) => set("checkerModel", v)}
-            />
-          </label>
-        </div>
-
-        {keys.openrouter && (
-          <OpenRouterModels value={s.openrouterModels} onChange={(v) => set("openrouterModels", v)} />
-        )}
-
-        <label className="toggle">
-          <input type="checkbox" checked={s.mainTools} onChange={(e) => set("mainTools", e.target.checked)} />
-          <span>
-            Let the chat model use tools
-            <small>
-              Web search, reading web pages and running code, as far as the provider offers them. DeepSeek, Z.ai and
-              OpenRouter models can search but not run code.
-            </small>
-          </span>
-        </label>
-
-        <fieldset className="field">
-          <span>What to flag</span>
-          {LEVELS.map((o, i) => (
-            <label key={o.label} className="radio">
-              <input
-                type="radio"
-                name="level"
-                checked={levelOf(s) === i}
-                onChange={() => setS((prev) => ({ ...prev, strictness: o.strictness, minImportance: o.minImportance }))}
-              />
-              <span>
-                {o.label}
-                <small>{o.hint}</small>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-
-        <h3>Triage (experimental)</h3>
-        <label className="field">
-          <span>Decision model</span>
-          <input
-            list="decision-models"
-            value={s.triageModel}
-            onChange={(e) => set("triageModel", e.target.value.trim())}
-            placeholder="Off. Pick or type an OpenRouter decision-model id"
-            spellCheck={false}
-          />
-          <datalist id="decision-models">
-            {DECISION_MODELS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </datalist>
-          <small>
-            A decision model (Jev, Decider, Drex, ...) gives each claim a probability of being accurate. Only claims
-            below the threshold get the web check. Bare Jev ids (<code>jev-latest</code>) use a TypeSafe key; other
-            ids go through OpenRouter&rsquo;s Decisions API with an OpenRouter key.
-          </small>
-        </label>
-        {s.triageModel && (
+        {page === "main" && (
           <>
+            <KeysField
+              keys={keys}
+              disabled={s.disabledKeys}
+              highlight={highlightKeys}
+              // A key replaced in this dialog hasn't been tried yet.
+              failures={Object.fromEntries(
+                Object.entries(keyFailures).filter(([p]) => keys[p as Provider] === savedKeys[p as Provider]),
+              )}
+              onChange={changeKeys}
+              onToggle={toggleKey}
+            />
+
             <div className="row">
               <label className="field">
-                <span>Skip check above</span>
-                <input
-                  type="number"
-                  min={50}
-                  max={100}
-                  step={1}
-                  value={Math.round(s.triageThreshold * 100)}
-                  onChange={(e) => set("triageThreshold", Number(e.target.value) / 100)}
+                <span>Chat model</span>
+                <ModelSelect
+                  value={s.mainModel}
+                  use="main"
+                  usable={usable}
+                  keys={keys}
+                  openrouter={s.openrouterModels}
+                  onChange={(v) => set("mainModel", v)}
                 />
-                <small>% confidence</small>
               </label>
               <label className="field">
-                <span>Audit anyway</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={Math.round(s.auditRate * 100)}
-                  onChange={(e) => set("auditRate", Number(e.target.value) / 100)}
+                <span>Fact-check model</span>
+                <ModelSelect
+                  value={s.checkerModel}
+                  use="checker"
+                  usable={usable}
+                  keys={keys}
+                  openrouter={s.openrouterModels}
+                  onChange={(v) => set("checkerModel", v)}
                 />
-                <small>% of skips, checked at random</small>
               </label>
             </div>
+
+            <nav className="settings__entries">
+              {entry("checking", level?.label ?? "")}
+              {entry("display", s.showSupported ? "Everything" : "Problems")}
+              {keys.openrouter && entry("openrouter", `${s.openrouterModels.length} added`)}
+              {entry("data", total.chats > 0 ? formatCost(total.mainUsd + total.checkUsd) : "")}
+            </nav>
           </>
         )}
 
-        <h3>Display</h3>
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={s.queueCorrections}
-            onChange={(e) => set("queueCorrections", e.target.checked)}
-          />
-          <span>
-            Queue corrections for the next message
-            <small>Unsent findings go to the model with your next message. The button under each reply sends them now.</small>
-          </span>
-        </label>
+        {page === "openrouter" && (
+          <OpenRouterModels value={s.openrouterModels} onChange={(v) => set("openrouterModels", v)} />
+        )}
 
-        <label className="toggle">
-          <input type="checkbox" checked={s.showSupported} onChange={(e) => set("showSupported", e.target.checked)} />
-          <span>
-            Show everything
-            <small>Also mark claims that checked out, minor errors and claims triage skipped.</small>
-          </span>
-        </label>
+        {page === "checking" && (
+          <>
+            <fieldset className="field">
+              <span>What to flag</span>
+              {LEVELS.map((o, i) => (
+                <label key={o.label} className="radio">
+                  <input
+                    type="radio"
+                    name="level"
+                    checked={levelOf(s) === i}
+                    onChange={() =>
+                      setS((prev) => ({ ...prev, strictness: o.strictness, minImportance: o.minImportance }))
+                    }
+                  />
+                  <span>
+                    {o.label}
+                    <small>{o.hint}</small>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+
+            <h3>Triage (experimental)</h3>
+            <label className="field">
+              <span>Decision model</span>
+              <input
+                list="decision-models"
+                value={s.triageModel}
+                onChange={(e) => set("triageModel", e.target.value.trim())}
+                placeholder="Off"
+                spellCheck={false}
+              />
+              <datalist id="decision-models">
+                {DECISION_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </datalist>
+              <small>
+                Skips the web check for claims it rates likely accurate. Uses an OpenRouter key, or a TypeSafe key for{" "}
+                <code>jev-*</code> ids.
+              </small>
+            </label>
+            {s.triageModel && (
+              <div className="row">
+                <label className="field">
+                  <span>Skip check above</span>
+                  <input
+                    type="number"
+                    min={50}
+                    max={100}
+                    step={1}
+                    value={Math.round(s.triageThreshold * 100)}
+                    onChange={(e) => set("triageThreshold", Number(e.target.value) / 100)}
+                  />
+                  <small>% confidence</small>
+                </label>
+                <label className="field">
+                  <span>Audit anyway</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={Math.round(s.auditRate * 100)}
+                    onChange={(e) => set("auditRate", Number(e.target.value) / 100)}
+                  />
+                  <small>% of skips, checked at random</small>
+                </label>
+              </div>
+            )}
+          </>
+        )}
+
+        {page === "display" && (
+          <>
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={s.queueCorrections}
+                onChange={(e) => set("queueCorrections", e.target.checked)}
+              />
+              <span>
+                Queue corrections for the next message
+                <small>
+                  Unsent findings go to the model with your next message. The button under each reply sends them now.
+                </small>
+              </span>
+            </label>
+            <label className="toggle">
+              <input type="checkbox" checked={s.showSupported} onChange={(e) => set("showSupported", e.target.checked)} />
+              <span>
+                Show everything
+                <small>Also mark claims that checked out, minor errors and claims triage skipped.</small>
+              </span>
+            </label>
+          </>
+        )}
+
+        {page === "data" && (
+          <>
+            <p className="spend" title="Estimated from list prices, across the chats saved in this browser">
+              {total.chats > 0 ? (
+                <>
+                  Spent {formatCost(total.mainUsd + total.checkUsd)} over {total.chats} chat
+                  {total.chats === 1 ? "" : "s"}: {formatCost(total.mainUsd)} answering, {formatCost(total.checkUsd)}{" "}
+                  checking.
+                </>
+              ) : (
+                "No chats saved in this browser yet."
+              )}
+            </p>
+            <button type="button" className="link danger settings__clear" onClick={() => setClearing(true)}>
+              Clear all data…
+            </button>
+          </>
+        )}
 
         <div className="dialog__actions">
-          <button type="button" className="link danger" onClick={() => setClearing(true)}>
-            Clear all data…
-          </button>
           <span className={`saved${savedAt ? " is-shown" : ""}`} aria-live="polite">
             {savedAt ? "Saved" : "Changes save automatically"}
           </span>
