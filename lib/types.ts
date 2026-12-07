@@ -26,6 +26,9 @@ export const FINAL_STATUSES: ClaimStatus[] = [
 /** Statuses worth telling the main model about. */
 export const CORRECTABLE_STATUSES: ClaimStatus[] = ["refuted", "misleading", "partially_supported"];
 
+/** A user's vote on a verdict: did the checker get it right? */
+export type Feedback = "agree" | "disagree";
+
 export type ClaimCategory = "empirical" | "interpretive" | "framing";
 
 /** How much an inaccuracy would matter to someone relying on the answer. */
@@ -102,6 +105,8 @@ export interface Claim {
   answerModel: string | null;
   /** The user opted in to the public stats when this claim was checked. */
   contributed: boolean;
+  /** What the user thought of the verdict, if they said: cleared when the claim gets a new verdict. */
+  feedback: Feedback | null;
   inputTokens: number;
   outputTokens: number;
   searchCount: number;

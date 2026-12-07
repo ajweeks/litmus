@@ -9,7 +9,7 @@ litmus users choose to contribute. Users pay with their own keys; the stats are 
   checked claims, with a confidence interval, broken down by category. Every number links to
   sample claims and their sources.
 - **Per checker model**: the same rates split by which model did the checking, plus how often the
-  checkers agree with each other and with user feedback. The checker matters (a weak checker
+  checkers agree with each other and how accurate each is on the gold set. The checker matters (a weak checker
   misses errors), so rates are shown as an answer × checker matrix, with the headline number
   averaged over checkers. Models may check their own family; the matrix shows whether that
   makes them lenient.
@@ -29,14 +29,18 @@ litmus users choose to contribute. Users pay with their own keys; the stats are 
   Faking many contributors then takes many addresses, not just a cleared browser.
 - **Publish claims, not conversations.** Aggregates are public; sample claims are shown, but the
   questions and chats that produced them never leave the user's browser.
-- **Feedback.** A subtle agree / disagree on each margin note gives human labels on verdicts, and
-  a measure of each checker's accuracy.
+- **Votes find errors; they don't measure accuracy.** A subtle agree / disagree on each margin
+  note. People vote mostly when a verdict bothers them, so "% of votes that disagree" would make
+  every checker look worse, and checkers with more voters look different from those with few.
+  Votes are used to find wrong verdicts to add to the gold set, and are shown on the page only as
+  counts ("N verdicts disputed"), never as an accuracy rate. Each checker's published accuracy comes
+  from the hand-labelled gold set (step 3).
 
 ## Steps
 
 1. **Record what's needed.** Store each claim's answer model, whether it was contributed and the
    contributor hash. Add the opt-in toggle. *(done)*
-2. **Agree / disagree** on margin notes, stored per claim and contributor.
+2. **Agree / disagree** on margin notes, stored on the claim with the contributor hash. *(done)*
 3. **Checker accuracy** against the human-labelled gold set (`eval/gold`), published alongside.
 4. **Aggregation** queries and an `/api/index` endpoint (cached, with per-contributor caps).
 5. **The `/index` page.**

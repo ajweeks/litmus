@@ -16,7 +16,7 @@ import type {
   ClaimStatus,
   Source,
 } from "./types";
-import type { Importance, ToolActivity } from "./types";
+import type { Feedback, Importance, ToolActivity } from "./types";
 import { sharedVerdicts } from "./config";
 import { FINAL_STATUSES, isNotableProblem } from "./types";
 
@@ -50,6 +50,9 @@ const claimsTable = (name: string) => `CREATE TABLE IF NOT EXISTS ${name} (
   answer_model TEXT,
   contributed INTEGER NOT NULL DEFAULT 0,
   contributor TEXT,
+  feedback TEXT,
+  feedback_at INTEGER,
+  feedback_contributor TEXT,
   input_tokens INTEGER NOT NULL DEFAULT 0,
   output_tokens INTEGER NOT NULL DEFAULT 0,
   search_count INTEGER NOT NULL DEFAULT 0,
@@ -171,6 +174,9 @@ const CLAIM_COLUMNS = {
   answer_model: "TEXT",
   contributed: "INTEGER NOT NULL DEFAULT 0",
   contributor: "TEXT",
+  feedback: "TEXT",
+  feedback_at: "INTEGER",
+  feedback_contributor: "TEXT",
 };
 
 export const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
@@ -325,6 +331,9 @@ type ClaimRow = {
   answer_model: string | null;
   contributed: number;
   contributor: string | null;
+  feedback: Claim["feedback"];
+  feedback_at: number | null;
+  feedback_contributor: string | null;
   input_tokens: number;
   output_tokens: number;
   search_count: number;
@@ -384,6 +393,7 @@ function hydrate(rows: ClaimRow[]): Claim[] {
     verifierModel: r.verifier_model,
     answerModel: r.answer_model,
     contributed: !!r.contributed,
+    feedback: r.feedback === "agree" || r.feedback === "disagree" ? r.feedback : null,
     inputTokens: r.input_tokens,
     outputTokens: r.output_tokens,
     searchCount: r.search_count,
@@ -542,7 +552,8 @@ export function saveVerdict(
       `UPDATE claims SET status = ?, confidence = ?, summary = ?, correction = ?, importance = ?, volatility = ?,
         expires_at = ?, verifier_model = ?,
         input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, search_count = search_count + ?,
-        cost_usd = cost_usd + ?, reused_from = ?, error = NULL, verified_at = ?
+        cost_usd = cost_usd + ?, reused_from = ?, error = NULL, verified_at = ?,
+        feedback = NULL, feedback_at = NULL, feedback_contributor = NULL
        WHERE id = ?`,
     ).run(
       v.status,
@@ -588,6 +599,17 @@ export function setTriage(
         status = CASE WHEN ? THEN 'skipped' ELSE status END WHERE id = ?`,
     )
     .run(t.confidence, t.inaccurate, t.unsure, t.model, t.audit ? 1 : 0, t.skip ? 1 : 0, id);
+}
+
+/**
+ * The user's verdict on a claim's verdict: "agree", "disagree", or null to take it back. A vote
+ * is about the verdict it was given on, so a new verdict clears it (`saveVerdict`).
+ * `contributor` is set when the user has opted in to the public stats (lib/contribute.ts).
+ */
+export function setFeedback(id: string, vote: Feedback | null, contributor: string | null) {
+  getDb()
+    .prepare("UPDATE claims SET feedback = ?, feedback_at = ?, feedback_contributor = ? WHERE id = ?")
+    .run(vote, vote ? Date.now() : null, vote ? contributor : null, id);
 }
 
 /**

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ChatDetail, Claim, Settings, StreamEvent } from "./types";
+import type { ChatDetail, Claim, Feedback, Settings, StreamEvent } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
 import { clearAll as clearChats } from "./chatStore";
 import { isCheckerModel, isMainModel } from "./models";
@@ -208,6 +208,24 @@ export async function fetchClaims(chatId: string, ids: string[]): Promise<Claim[
   if (!res?.ok) return null;
   const body = (await res.json().catch(() => null)) as unknown;
   return Array.isArray(body) ? (body as Claim[]) : null;
+}
+
+/**
+ * Vote on a claim's verdict (null takes the vote back). Counted in the public stats only when
+ * `contribute` is on. Answers the claim as stored, or the failed response (null if unreachable).
+ */
+export async function sendFeedback(
+  claim: Pick<Claim, "id" | "chatId">,
+  vote: Feedback | null,
+  contribute: boolean,
+): Promise<{ claim: Claim } | { res: Response | null }> {
+  const res = await fetch(`/api/claims/${claim.id}/feedback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chatId: claim.chatId, vote, contribute }),
+  }).catch(() => null);
+  if (!res?.ok) return { res };
+  return { claim: (await res.json()) as Claim };
 }
 
 // ---------- keys that didn't work ----------

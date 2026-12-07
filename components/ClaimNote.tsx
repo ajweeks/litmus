@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { Claim } from "@/lib/types";
+import type { Claim, Feedback } from "@/lib/types";
+import { FINAL_STATUSES } from "@/lib/types";
 import { withTextFragment } from "@/lib/links";
 import { Bold } from "./Bold";
 import { hostname, isPending, statusInfo } from "./status";
@@ -15,10 +16,54 @@ interface Props {
   showSources?: boolean;
   onSelect: (id: string | null) => void;
   onRecheck: (id: string) => void;
+  /** Vote on the verdict; omitted, no vote buttons. */
+  onFeedback?: (id: string, vote: Feedback | null) => void;
+}
+
+/** A thumb (Lucide's, ISC licence), pointing down for "disagree". */
+const Thumb = ({ down }: { down?: boolean }) => (
+  <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden style={down ? { transform: "rotate(180deg)" } : undefined}>
+    <path
+      d="M7 10v12M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+/**
+ * "Did the checker get this right?": two quiet buttons that show on hover, or once one is chosen.
+ * Choosing the chosen one again takes the vote back.
+ */
+function Vote({ claim, onFeedback }: { claim: Claim; onFeedback: NonNullable<Props["onFeedback"]> }) {
+  const button = (vote: Feedback, title: string) => (
+    <button
+      type="button"
+      className={`note__vote-btn${claim.feedback === vote ? " is-chosen" : ""}`}
+      title={claim.feedback === vote ? `${title} (click to undo)` : title}
+      aria-label={title}
+      aria-pressed={claim.feedback === vote}
+      onClick={(e) => {
+        e.stopPropagation();
+        onFeedback(claim.id, claim.feedback === vote ? null : vote);
+      }}
+    >
+      <Thumb down={vote === "disagree"} />
+    </button>
+  );
+  return (
+    <span className={`note__vote${claim.feedback ? " is-voted" : ""}`}>
+      {button("agree", "The checker got this right")}
+      {button("disagree", "The checker got this wrong")}
+    </span>
+  );
 }
 
 // Deliberately brief: cost, models, IDs and related claims live on the claims database page.
-export function ClaimNote({ claim, minor, active, showSources, onSelect, onRecheck }: Props) {
+export function ClaimNote({ claim, minor, active, showSources, onSelect, onRecheck, onFeedback }: Props) {
   const pending = isPending(claim.status);
   const headline =
     claim.status === "skipped"
@@ -43,6 +88,7 @@ export function ClaimNote({ claim, minor, active, showSources, onSelect, onReche
             {Math.round(claim.confidence * 100)}%
           </span>
         )}
+        {onFeedback && FINAL_STATUSES.includes(claim.status) && <Vote claim={claim} onFeedback={onFeedback} />}
       </div>
       <p className={`note__text${active ? "" : " clamp"}`}>
         <Bold text={headline ?? ""} />

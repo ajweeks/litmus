@@ -104,6 +104,8 @@ A claim with `accurate` at or above the threshold (default 0.9, set in Settings)
 
 **Public stats (opt-in).** Every claim also records the model whose answer it came from (`answer_model`). With *Contribute to the public stats* on (Settings → Usage and data), the claim is marked `contributed` along with who contributed it: the visitor's address from Cloudflare (`CF-Connecting-IP`, or its /64 for IPv6), stored only as an HMAC keyed with `CONTRIBUTOR_SECRET` (`lib/contribute.ts`). The key is kept in the environment, not the database: with both, every IPv4 address could be hashed to recover contributors' addresses. The hash never leaves the server. Without the secret, or without a trusted proxy (`TRUST_PROXY=1`, which `start.sh` sets) to supply an address, nothing is contributed. Triage is off while contributing, so every contributed claim gets the full check. What the stats are for: [docs/hallucination-index.md](docs/hallucination-index.md).
 
+**Votes on verdicts.** The thumbs on a margin note (shown on hover) record whether the user thinks the checker got it right, in `claims.feedback` (`agree` / `disagree`). Each claim belongs to one chat, so it has one voter: whoever holds the chat id. A new verdict (a re-check) clears the vote, so a vote is always about the verdict and `verifier_model` beside it. With contributing on, the vote also stores the contributor hash (`feedback_contributor`), and only those votes are meant for the public stats.
+
 ### API
 
 | | |
@@ -112,6 +114,7 @@ A claim with `accurate` at or above the threshold (default 0.9, set in Settings)
 | `POST /api/check` | `{ chat, messages, messageId, reextract, settings }` → re-check one answer (failed claims, plus a fresh extraction if `reextract`); same events |
 | `GET /api/claims?ids=a,b&chat=<id>` | current state of these claims, for checks that finished after the browser disconnected |
 | `GET`, `POST /api/claims/:id?chat=<id>` | read a claim, or re-verify it (`{ model, minImportance, chat, messages }`) |
+| `POST /api/claims/:id/feedback` | `{ chatId, vote: "agree" \| "disagree" \| null, contribute? }` → the user's vote on the verdict; answers the claim |
 | `POST /api/login`, `/api/logout` | `{ password?, captcha? }` → session cookie, when sign-in is configured |
 | `POST /api/report` | `{ message, email? }` → emails a bug report (needs `REPORT_TO` and `SMTP_URL`) |
 

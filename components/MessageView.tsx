@@ -4,7 +4,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { rehypeClaims, type HighlightTarget } from "@/lib/rehypeClaims";
-import type { ChatMessage, Claim, Importance } from "@/lib/types";
+import type { ChatMessage, Claim, Feedback, Importance } from "@/lib/types";
 import { CORRECTABLE_STATUSES, isNotableProblem } from "@/lib/types";
 import { Bold } from "./Bold";
 import { ClaimNote } from "./ClaimNote";
@@ -28,6 +28,8 @@ interface Props {
   activeClaimId: string | null;
   onSelect: (id: string | null) => void;
   onRecheck: (id: string) => void;
+  /** Vote on a claim's verdict (null takes it back). */
+  onFeedback: (id: string, vote: Feedback | null) => void;
   /** Retry fact-checking this answer after a failure. */
   onRetryCheck: () => void;
   /** Set on a request whose reply failed: send it again. */
@@ -276,6 +278,7 @@ export function MessageView(p: Props) {
             active={p.activeClaimId === c.id}
             onSelect={p.onSelect}
             onRecheck={p.onRecheck}
+            onFeedback={p.onFeedback}
           />
         ))}
       </div>

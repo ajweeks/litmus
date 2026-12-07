@@ -983,6 +983,55 @@ mark.claim.is-active {
 .note__text {
   margin: 4px 0 0;
 }
+/* Agree / disagree with the verdict: out of the way until the note is hovered or opened. */
+.note__vote {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.note__conf + .note__vote {
+  margin-left: 0;
+}
+.note:hover .note__vote,
+.note.is-active .note__vote,
+.note__vote:focus-within,
+.note__vote.is-voted {
+  opacity: 1;
+}
+.note__vote-btn {
+  display: inline-flex;
+  padding: 2px;
+  border: none;
+  border-radius: 3px;
+  background: none;
+  color: var(--faint);
+  cursor: pointer;
+}
+.note__vote-btn:hover {
+  color: var(--ink);
+}
+/* Once voted, only the chosen thumb shows until the note is hovered or opened. */
+.note__vote.is-voted .note__vote-btn:not(.is-chosen) {
+  display: none;
+}
+.note:hover .note__vote.is-voted .note__vote-btn,
+.note.is-active .note__vote.is-voted .note__vote-btn {
+  display: inline-flex;
+}
+.note__vote-btn.is-chosen {
+  color: var(--ink);
+}
+.note__vote-btn.is-chosen svg path {
+  fill: currentColor;
+  fill-opacity: 0.25;
+}
+@media (hover: none) {
+  .note__vote {
+    opacity: 1;
+  }
+}
 .clamp {
   display: -webkit-box;
   -webkit-line-clamp: 2;

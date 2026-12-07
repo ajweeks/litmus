@@ -14,6 +14,7 @@ import {
   saveKeys,
   saveSettings,
   saveSidebar,
+  sendFeedback,
   loadKeyFailures,
   saveKeyFailures,
   streamChat,
@@ -26,7 +27,7 @@ import {
 import type { KeyStatus } from "@/lib/llm/types";
 import type { ApiKeys, Provider } from "@/lib/providers";
 import { PROVIDER_IDS, PROVIDERS, enabledKeys } from "@/lib/providers";
-import type { ChatDetail, ChatMessage, Claim, Settings, StreamEvent } from "@/lib/types";
+import type { ChatDetail, ChatMessage, Claim, Feedback, Settings, StreamEvent } from "@/lib/types";
 import { DEFAULT_SETTINGS } from "@/lib/types";
 import { MessageView } from "./MessageView";
 import { TurnRail } from "./TurnRail";
@@ -434,6 +435,22 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
     }
   };
 
+  /** Vote on a claim's verdict. Shown at once; put back if the server doesn't take it. */
+  const feedback = async (claimId: string, vote: Feedback | null) => {
+    const c = claims.get(claimId);
+    if (!c || !chatId) return;
+    const id = chatId;
+    store.updateChat(id, (d) => store.upsertClaim(d, { ...c, feedback: vote }));
+    const result = await sendFeedback(c, vote, settings.contribute);
+    if ("claim" in result) {
+      store.updateChat(id, (d) => store.upsertClaim(d, result.claim));
+      return;
+    }
+    store.updateChat(id, (d) => store.upsertClaim(d, c));
+    if (await signInIfExpired(result.res)) return;
+    setError((await result.res?.json().catch(() => ({})))?.error ?? "Couldn't save your vote.");
+  };
+
   const signOut = async () => {
     await fetch("/api/logout", { method: "POST" }).catch(() => null);
     window.location.assign("/login");
@@ -748,6 +765,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
                 activeClaimId={activeClaimId}
                 onSelect={setActiveClaimId}
                 onRecheck={recheck}
+                onFeedback={feedback}
                 onRetryCheck={() => retryCheck(m.id)}
                 onRetryReply={m === unanswered && !awaitingReply ? () => retryReply(m) : undefined}
                 onSendCorrections={() => send("", true)}

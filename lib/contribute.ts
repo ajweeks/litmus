@@ -19,7 +19,7 @@ import type { Settings } from "./types";
  * trusted proxy (so no address), nothing is contributed: a local or self-hosted server doesn't
  * feed the public stats unless it's set up to.
  */
-export function contributorOf(req: Request, settings: Settings): string | null {
+export function contributorOf(req: Request, settings: Pick<Settings, "contribute">): string | null {
   if (!settings.contribute) return null;
   const secret = contributorSecret();
   if (!secret) return null;
