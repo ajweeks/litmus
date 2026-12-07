@@ -69,7 +69,32 @@ Verdicts: `supported`, `partially_supported`, `misleading`, `refuted`, `unverifi
 
 ### Triage (experimental)
 
-With an OpenRouter key and a decision model set in Settings (for example `~typesafe/jev-latest`), each new claim first gets a probability of being accurate from OpenRouter's Decisions API (`lib/triage.ts`). Claims above the threshold (default 90%) skip the web search and are marked "Not checked", except a random 10% that are checked anyway, so you can see whether the probabilities are calibrated. Skipped claims are never reused, and if the API fails the claim gets the full check.
+With a decision model set in Settings, each new claim first gets a probability of being accurate (`lib/triage.ts`). `~typesafe/jev-latest` (and other `vendor/model` ids) go through OpenRouter's Decisions API with an OpenRouter key; bare `jev-latest` goes straight to TypeSafe with a TypeSafe key. Both take the same request. One request per claim, with the user's question (rewritten to stand alone) as context:
+
+```json
+{
+  "model": "jev-latest",
+  "state": {
+    "claim": "The Eiffel Tower was completed in 1889.",
+    "context": "The user wants to know when the Eiffel Tower was built and why."
+  },
+  "questions": {
+    "accuracy": { "type": "choice", "instructions": "Is this claim … accurate as stated? …",
+                  "criteria": { "accurate": "…", "inaccurate": "…", "unsure": "…" } }
+  }
+}
+```
+
+The response (abridged) gives a probability for each option. Only `accurate` is used:
+
+```json
+{ "model": "jev-2026-11",
+  "answers": { "accuracy": { "choice": "accurate",
+                             "probabilities": { "accurate": 0.97, "inaccurate": 0.01, "unsure": 0.02 } } },
+  "usage": { "input_tokens": 212 } }
+```
+
+A claim with `accurate` at or above the threshold (default 0.9, set in Settings) skips the web search and is marked "Not checked". The exception is a random 10% of those, which are checked anyway so you can see whether the probabilities are calibrated. Anything below the threshold, including claims where the model leans `unsure`, gets the full check. Skipped claims are never reused, and if the API fails or returns no probability the claim gets the full check. The full instructions and criteria are `TRIAGE_INSTRUCTIONS` and `TRIAGE_CRITERIA` in `lib/prompts.ts`.
 
 ## Data
 
@@ -115,6 +140,8 @@ Tests use Node's built-in runner through `tsx`, with a fresh SQLite database per
   ```
 
   This writes `test/cassettes/<name>.json` (no keys stored). Add a case to `CASES` to record another; delete a cassette to re-record after a prompt change. Requests are matched by exact hash first, then by the closest call of the same kind, so small prompt edits don't break a recording. `LITMUS_CASSETTE_MODE=auto` records only what's missing.
+
+Quality evals live in `eval/` and make real, paid calls. `eval/gold/` holds hand-labelled claims and measures how accurate Jev and the judge are, and how consistent they are across repeated runs (see `eval/gold/README.md`).
 
 ## Code map
 

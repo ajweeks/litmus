@@ -1,8 +1,8 @@
 # litmus
 
-An AI chat that fact-checks the AI's answers as they're being written.
+A framework and interface for real-time fact checking of LLM responses.
 
-LLMs are notorious for providing false information, sometimes in a very convincing way. This tool provides a way to improve your confidence in the answers you get by automating the fact-checking process in a smooth way.
+LLMs are notorious for providing false information, often in a very convincing manner. Litmus can help you increase your confidence in the responses you get by automating the fact-checking process and providing the relevant corrections seamlessly.
 
 **Try it here:** [litmus.ajweeks.com](https://litmus.ajweeks.com)
 
@@ -16,11 +16,11 @@ LLMs are notorious for providing false information, sometimes in a very convinci
 
 ## How it works
 
-1. As each paragraph of the answer is generated, the selected fact-checking model extracts the claims that matter for what you asked.
-2. If a decision model is enabled, it will give each claim a confidence. Claims below a certain threshold are scheduled for checking.
-3. Each unique claim is checked by the checking LLM, via searching for reliable primary sources such as official records, papers and documentation. The result is then judged to be one of the following: supported, partly supported, misleading, refuted or unverifiable.
+1. As each paragraph of the answer is generated, another LLM extracts the relevant claims for your question.
+2. If a decision model is enabled, it will give each claim a confidence. Claims below a certain confidence threshold are scheduled for checking.
+3. Each unique claim is then checked by the fact-checking LLM, via searching for reliable primary sources such as official records, papers and documentation. The result is then judged to be one of the following: supported, partly supported, misleading, refuted or unverifiable.
 4. Claims are stored in a databse so future checks can reuse the results.
-5. Discrepancies are displayed in the margin and by default included in the next message you send to the chat model so it can correct itself.
+5. Discrepancies are displayed in the margin and by default included in the next message you send to the chat model so it can correct itself. Correct claims are by default not shown, but can be viewed by clicking on the "N supported" text at the bottom of the response.
 
 ## Settings worth knowing
 
