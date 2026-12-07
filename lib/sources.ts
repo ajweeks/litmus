@@ -38,7 +38,9 @@ interface PageText {
 /** PDF text per page, with words hyphenated across line breaks joined again ("yr-\nkesexamen"). */
 async function pdfPages(bytes: Uint8Array): Promise<string[]> {
   const { extractText, getDocumentProxy } = await import("unpdf");
-  const doc = await getDocumentProxy(bytes);
+  // verbosity 0 = errors only. pdf.js warns about things text extraction never needs (JBIG2/JPX image
+  // decoders that unpdf only registers for image APIs, broken Type3/TrueType font programs).
+  const doc = await getDocumentProxy(bytes, { verbosity: 0 });
   const { text } = await extractText(doc, { mergePages: false });
   return (Array.isArray(text) ? text : [text]).map((t) => t.replace(/(\p{L})-\s*\n\s*(\p{L})/gu, "$1$2"));
 }
