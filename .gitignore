@@ -24,3 +24,6 @@ data/*
 !.claude/hillclimb/**/
 !.claude/hillclimb/*/_state.json
 !.claude/hillclimb/*/*/results.jsonl
+
+# which agents are working in this checkout (scripts/agents.sh)
+.claude/agents-running.txt*
