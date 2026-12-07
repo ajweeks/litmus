@@ -85,7 +85,7 @@ With a decision model set in Settings, each new claim first gets a probability o
 }
 ```
 
-The response (abridged) gives a probability for each option. Only `accurate` is used:
+The response (abridged) gives a probability for each option. All three are stored with the claim (`triage_confidence`, `triage_inaccurate`, `triage_unsure`) and shown on the claims page; the skip decision uses only `accurate`:
 
 ```json
 { "model": "jev-2026-11",
@@ -94,7 +94,7 @@ The response (abridged) gives a probability for each option. Only `accurate` is 
   "usage": { "input_tokens": 212 } }
 ```
 
-A claim with `accurate` at or above the threshold (default 0.9, set in Settings) skips the web search and is marked "Not checked". The exception is a random 10% of those, which are checked anyway so you can see whether the probabilities are calibrated. Anything below the threshold, including claims where the model leans `unsure`, gets the full check. Skipped claims are never reused, and if the API fails or returns no probability the claim gets the full check. The full instructions and criteria are `TRIAGE_INSTRUCTIONS` and `TRIAGE_CRITERIA` in `lib/prompts.ts`.
+A claim with `accurate` at or above the threshold (default 0.9, set in Settings) skips the web search and is marked "Not checked". The exception is a random 10% of those, which are checked anyway so you can see whether the probabilities are calibrated. Anything below the threshold, including claims where the model leans `unsure`, gets the full check. Skipped claims are never reused, and if the API fails or returns no probability the claim gets the full check. A low `accurate` share can mean Jev doubts the claim or only that it won't commit: the instructions ask it to pick `unsure` for figures, quotes and recent events, so `triage_unsure` tells "needs looking up" apart from "probably wrong". Shares that don't sum to 1 are rescaled; if only `accurate` comes back, the other two are null. The full instructions and criteria are `TRIAGE_INSTRUCTIONS` and `TRIAGE_CRITERIA` in `lib/prompts.ts`.
 
 ## Data
 

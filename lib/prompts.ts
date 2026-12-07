@@ -33,7 +33,7 @@ ${SCOPE[strictness]}
 
 For each claim:
 - "quote": copy the shortest span from the passage that states the claim, character for character (including punctuation and capitalisation, but leaving out markdown symbols like ** or backticks). It must be a contiguous substring of the passage, usually a clause or sentence, never more than about 300 characters.
-- "claim": restate it as a standalone sentence that someone with no access to the conversation could verify. Resolve pronouns and implicit references using the conversation context.
+- "claim": restate it as a standalone sentence that someone with no access to the conversation could verify. Resolve pronouns and implicit references using the conversation context, and relative times ("today", "the last three days", "currently", "this year") into dates using <asked_at>, when the user asked.
 - "category": as described above.
 - "duplicate_of": the ID of a known claim that states exactly the same proposition, or null. A duplicate's verdict, finding and correction are copied without a new check, so only use it when every word of that verdict would be right for this claim too: same subject, same figures, dates and qualifiers, and the same status in time (planned, ongoing or completed). "Artemis II is planned as a crewed flight around the Moon" and "Artemis II flew around the Moon without landing" are about the same mission but are not duplicates: one says it hasn't happened yet, the other that it has. When in doubt, use null and list the claim in related_ids instead.
 - "related_ids": IDs of known claims about closely related facts (for example the same event or quantity), excluding the duplicate. Usually empty.
@@ -47,6 +47,8 @@ Prefer fewer, meaningful claims over many trivial ones, and judge what's meaning
 
 export function extractorUser(args: {
   userQuestion: string;
+  /** When the user asked, written out (`askedOn`); left out of the prompt if absent. */
+  askedAt?: string;
   /** What the user wants to know, standalone (see `focusSystem`); the question itself if absent. */
   userFocus?: string;
   replySoFar: string;
@@ -56,7 +58,7 @@ export function extractorUser(args: {
   const known = args.known.length
     ? args.known.map((k) => `${k.id}: ${k.claim}`).join("\n")
     : "(none)";
-  return `<user_question>
+  return `${args.askedAt ? `<asked_at>\n${args.askedAt}\n</asked_at>\n\n` : ""}<user_question>
 ${args.userQuestion}
 </user_question>
 
@@ -116,7 +118,7 @@ Framing issues: the claim describes an impression a passage creates. Decide whet
             : ""
         }`;
 
-  return `You are the verifier in an automated fact-checking system. You check one claim made by an AI assistant against primary sources on the web. Today's date is ${today}.
+  return `You are the verifier in an automated fact-checking system. You check one claim made by an AI assistant against primary sources on the web. Today's date is ${today}. If the conversation context says when the user asked, read "now", "recent", "the last three days" and other relative times in the claim as of then, and judge the claim as it stood then: something that was right when asked but has changed since is not an error, while something already out of date then still is.
 
 Use web search to find the most authoritative sources available. Prefer primary sources (official records, original papers, statutes, standards, official documentation, the organisation or person concerned) over secondary sources, and secondary sources over tertiary ones. Prefer recent sources for anything that changes over time. Do not rely on your own memory for the verdict: if search turns up nothing useful, the verdict is "unverifiable".
 

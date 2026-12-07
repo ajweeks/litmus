@@ -5,6 +5,7 @@ import {
   createChunker,
   createPipeline,
   focusQuestion,
+  questionAskedAt,
   quoteKey,
   summarizeMessage,
   userQuestions,
@@ -61,7 +62,9 @@ export async function POST(req: Request) {
   const messageId = target.id;
   const text = target.content;
   // What the user had asked by the time of this answer (their own messages, not correction requests).
-  const questions = userQuestions(payload.messages.filter((m) => m.createdAt <= target.createdAt));
+  const asked = payload.messages.filter((m) => m.createdAt <= target.createdAt);
+  const questions = userQuestions(asked);
+  const askedAt = questionAskedAt(asked);
   const question = questions[questions.length - 1] ?? "";
 
   return ndjsonResponse(
@@ -76,7 +79,7 @@ export async function POST(req: Request) {
       const focus = focusQuestion({ llm, model: settings.checkerModel, messageId, questions });
 
       // Claims whose own check failed: verify them again.
-      const context = checkContext({ question, focus: await focus, excerpt: text.slice(0, 4000) });
+      const context = checkContext({ question, focus: await focus, excerpt: text.slice(0, 4000), askedAt });
       for (const c of failed) {
         send({ type: "claim", claim: { ...c, status: "verifying", error: null } });
         work.push(
@@ -105,6 +108,7 @@ export async function POST(req: Request) {
           answerModel: target.model && isMainModel(target.model) ? target.model : null,
           contributor,
           userQuestion: question,
+          askedAt,
           userFocus: focus,
           emit: (claim) => send({ type: "claim", claim }),
           onExtracting: (active) => send({ type: "extracting", messageId, active }),

@@ -43,6 +43,8 @@ const claimsTable = (name: string) => `CREATE TABLE IF NOT EXISTS ${name} (
   triage_confidence REAL,
   triage_model TEXT,
   triage_audit INTEGER NOT NULL DEFAULT 0,
+  triage_inaccurate REAL,
+  triage_unsure REAL,
   extractor_model TEXT NOT NULL,
   verifier_model TEXT,
   answer_model TEXT,
@@ -164,6 +166,8 @@ const CLAIM_COLUMNS = {
   triage_confidence: "REAL",
   triage_model: "TEXT",
   triage_audit: "INTEGER NOT NULL DEFAULT 0",
+  triage_inaccurate: "REAL",
+  triage_unsure: "REAL",
   answer_model: "TEXT",
   contributed: "INTEGER NOT NULL DEFAULT 0",
   contributor: "TEXT",
@@ -314,6 +318,8 @@ type ClaimRow = {
   triage_confidence: number | null;
   triage_model: string | null;
   triage_audit: number;
+  triage_inaccurate: number | null;
+  triage_unsure: number | null;
   extractor_model: string;
   verifier_model: string | null;
   answer_model: string | null;
@@ -372,6 +378,8 @@ function hydrate(rows: ClaimRow[]): Claim[] {
     triageConfidence: r.triage_confidence,
     triageModel: r.triage_model,
     triageAudit: !!r.triage_audit,
+    triageInaccurate: r.triage_inaccurate,
+    triageUnsure: r.triage_unsure,
     extractorModel: r.extractor_model,
     verifierModel: r.verifier_model,
     answerModel: r.answer_model,
@@ -570,13 +578,16 @@ export function addClaimUsage(id: string, inputTokens: number, outputTokens: num
     .run(inputTokens, outputTokens, costUsd, id);
 }
 
-export function setTriage(id: string, t: { confidence: number; model: string; audit: boolean; skip: boolean }) {
+export function setTriage(
+  id: string,
+  t: { confidence: number; inaccurate: number | null; unsure: number | null; model: string; audit: boolean; skip: boolean },
+) {
   getDb()
     .prepare(
-      `UPDATE claims SET triage_confidence = ?, triage_model = ?, triage_audit = ?,
+      `UPDATE claims SET triage_confidence = ?, triage_inaccurate = ?, triage_unsure = ?, triage_model = ?, triage_audit = ?,
         status = CASE WHEN ? THEN 'skipped' ELSE status END WHERE id = ?`,
     )
-    .run(t.confidence, t.model, t.audit ? 1 : 0, t.skip ? 1 : 0, id);
+    .run(t.confidence, t.inaccurate, t.unsure, t.model, t.audit ? 1 : 0, t.skip ? 1 : 0, id);
 }
 
 /**

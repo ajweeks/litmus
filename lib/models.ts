@@ -31,8 +31,7 @@ export const MODELS: ModelInfo[] = [
   m("gpt-6-astra", "openai", "both", 10, 50, 1),
   m("gpt-6.1-sol", "openai", "both", 2, 10, 0.1),
   m("gpt-6-luna", "openai", "both", 0.1, 0.5, 0.01),
-  // Introductory Argon pricing until 30 Nov 2026 (then $4 / $20).
-  m("gemini-4-argon", "google", "both", 2, 10),
+  m("gemini-4-argon", "google", "both", 4, 20),
   m("gemini-3.8-flash", "google", "both", 0.75, 3.75),
   m("gemini-3.5-flash-lite", "google", "both", 0.3, 2.5),
   m("grok-4.7", "xai", "both", 2, 6, 0.5),

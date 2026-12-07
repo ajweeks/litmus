@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 # Build and serve litmus, and expose it through a Cloudflare Tunnel.
 #
-#   next start (127.0.0.1:3000)  <-  cloudflared  <-  https://litmus.ajweeks.com
-#
 # One-time setup:
 #   cloudflared tunnel create litmus
-#   cloudflared tunnel route dns litmus litmus.ajweeks.com
+#   cloudflared tunnel route dns litmus litmus.YOUR_DOMAIN
 #
 # Settings come from .env / .env.local (see .env.example): the Turnstile keys are required here;
 # ACCESS_PASSWORD is optional (unset, visitors only solve the captcha). Users bring their own API keys, so the server needs none.
@@ -22,7 +20,7 @@ done
 if ! cloudflared tunnel info "$TUNNEL_NAME" >/dev/null 2>&1; then
   echo "error: no Cloudflare tunnel named '$TUNNEL_NAME'. Create it with:" >&2
   echo "  cloudflared tunnel create $TUNNEL_NAME" >&2
-  echo "  cloudflared tunnel route dns $TUNNEL_NAME litmus.ajweeks.com" >&2
+  echo "  cloudflared tunnel route dns $TUNNEL_NAME litmus.YOUR_DOMAIN" >&2
   exit 1
 fi
 

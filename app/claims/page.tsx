@@ -57,6 +57,14 @@ function freshness(c: Claim): { label: string; title: string } {
   };
 }
 
+/** "triage 12% accurate (84% unsure, 4% inaccurate)"; older claims only have the first share. */
+function triageLabel(c: Claim): string | null {
+  if (c.triageConfidence == null) return null;
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  const rest = c.triageUnsure != null && c.triageInaccurate != null ? ` (${pct(c.triageUnsure)} unsure, ${pct(c.triageInaccurate)} inaccurate)` : "";
+  return `triage ${pct(c.triageConfidence)} accurate${rest}`;
+}
+
 export default function ClaimsPage() {
   const [claims, setClaims] = useState<Claim[] | null>(null);
   const [chats, setChats] = useState<ChatSummary[]>([]);
@@ -349,7 +357,7 @@ function ClaimDetail({
           c.verifierModel,
           c.searchCount ? `${c.searchCount} search${c.searchCount === 1 ? "" : "es"}` : null,
           formatCost(c.costUsd),
-          c.triageConfidence !== null ? `triage ${Math.round(c.triageConfidence * 100)}%` : null,
+          triageLabel(c),
           new Date(c.createdAt).toLocaleString(),
         ]
           .filter(Boolean)

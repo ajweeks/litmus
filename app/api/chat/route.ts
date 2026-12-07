@@ -1,7 +1,7 @@
 import * as db from "@/lib/db";
 import { BadRequest, jsonError, parseSettings, readJson } from "@/lib/api";
 import { LIMITS } from "@/lib/config";
-import { createChunker, createPipeline, focusQuestion, summarizeMessage, titleChat, userQuestions } from "@/lib/factcheck";
+import { createChunker, createPipeline, focusQuestion, questionAskedAt, summarizeMessage, titleChat, userQuestions } from "@/lib/factcheck";
 import { describeError, llmFromRequest, MissingKeyError, streamReply, toTurns } from "@/lib/llm";
 import { modelLabel } from "@/lib/models";
 import { ndjsonResponse } from "@/lib/ndjson";
@@ -71,6 +71,8 @@ export async function POST(req: Request) {
   let userMessage: ChatMessage, systemMessage: ChatMessage | null, assistant: ChatMessage, pendingIds: string[], history: Turn[];
   /** The user's own messages so far, this one included (a correction request isn't one). */
   let questions: string[];
+  /** When the latest of them was asked: relative times in the answer ("the last three days") depend on it. */
+  let askedAt: number | null;
   try {
     // 1. Persist the user turn, plus a system note with fact-check results if they're due.
     userMessage = db.addMessage({
@@ -104,6 +106,7 @@ export async function POST(req: Request) {
     const stored = db.getMessages(chat.id);
     history = toTurns(stored);
     questions = userQuestions(stored);
+    askedAt = questionAskedAt(stored);
     assistant = db.addMessage({ chatId: chat.id, role: "assistant", content: "", kind: "normal", model: settings.mainModel });
   } catch (err) {
     releaseChat(chat.id);
@@ -143,6 +146,7 @@ export async function POST(req: Request) {
         answerModel: settings.mainModel,
         contributor,
         userQuestion: question,
+        askedAt,
         userFocus: focus,
         emit: (claim) => send({ type: "claim", claim }),
         onExtracting: (active) => send({ type: "extracting", messageId: assistant.id, active }),

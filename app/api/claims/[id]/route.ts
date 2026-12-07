@@ -1,6 +1,6 @@
 import * as db from "@/lib/db";
 import { BadRequest, chatParam, isId, isImportance, jsonError, readJson } from "@/lib/api";
-import { checkContext, focusQuestion, summarizeMessage, userQuestions, verifyClaim } from "@/lib/factcheck";
+import { checkContext, focusQuestion, questionAskedAt, summarizeMessage, userQuestions, verifyClaim } from "@/lib/factcheck";
 import { describeError, llmFromRequest, MissingKeyError } from "@/lib/llm";
 import { holdChat, parseChat, releaseChat } from "@/lib/session";
 import { isCheckerModel } from "@/lib/models";
@@ -57,10 +57,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const message = db.getMessage(claim.messageId);
     const result = await runStoppable(payload.chat.id, async () => {
       // What the user had asked by the time of the answer, as for the first check.
-      const questions = userQuestions(payload.messages.filter((m) => !message || m.createdAt <= message.createdAt));
+      const asked = payload.messages.filter((m) => !message || m.createdAt <= message.createdAt);
+      const questions = userQuestions(asked);
       const question = questions[questions.length - 1] ?? "";
       const focus = await focusQuestion({ llm, model, messageId: claim.messageId, questions });
-      const context = checkContext({ question, focus, excerpt: message?.content.slice(0, 4000) ?? "" });
+      const context = checkContext({ question, focus, excerpt: message?.content.slice(0, 4000) ?? "", askedAt: questionAskedAt(asked) });
       const result = await verifyClaim({ llm, model, claim, context, force: true });
       // The verdict changed, so the message's digest may be stale.
       await summarizeMessage({ llm, model, messageId: claim.messageId, minImportance });

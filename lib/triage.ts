@@ -29,8 +29,15 @@ export const DECISION_MODELS = [
 export const isValidTriageModel = (model: string) => model === "" || /^~?[\w.\-/:]{1,100}$/.test(model);
 
 export interface TriageScore {
-  /** Probability (0–1) that the claim is accurate. */
+  /** Probability (0–1) that the claim is accurate. The only share the skip decision uses. */
   pAccurate: number;
+  /**
+   * The other two shares, or null when the API leaves them out. A low `pAccurate` can mean the model
+   * doubts the claim (`pInaccurate`) or only that it holds back (`pUnsure`, which TRIAGE_INSTRUCTIONS
+   * asks for on figures, quotes and recent events); these tell the two apart.
+   */
+  pInaccurate: number | null;
+  pUnsure: number | null;
   /** The model version that answered, as reported by the API. */
   model: string;
   costUsd: number;
@@ -38,8 +45,30 @@ export interface TriageScore {
 
 interface DecisionResponse {
   model?: string;
-  answers?: Record<string, { choice?: string; probabilities?: Record<string, number>; confidence?: number }>;
+  answers?: Record<string, { choice?: string; probabilities?: Record<string, unknown>; confidence?: number }>;
   usage?: { cost?: number; input_tokens?: number };
+}
+
+/**
+ * The three shares from a Decisions API response. Throws when there's no usable P(accurate). Values
+ * are clamped to 0–1; when all three are present but don't sum to 1 they're rescaled so they do, so
+ * shares from different responses compare. Options other than ours are ignored.
+ */
+export function parseShares(body: unknown): Pick<TriageScore, "pAccurate" | "pInaccurate" | "pUnsure"> {
+  const probs = (body as DecisionResponse | null)?.answers?.accuracy?.probabilities;
+  // Rescale before clamping: clamping first would distort the proportions of an over-full answer.
+  const share = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, v) : null);
+  const clamp = (v: number | null) => (v === null ? null : Math.min(1, v));
+  const accurate = share(probs?.accurate);
+  if (accurate === null) throw new Error("Decisions API returned no probability.");
+  const inaccurate = share(probs?.inaccurate);
+  const unsure = share(probs?.unsure);
+  if (inaccurate !== null && unsure !== null) {
+    const sum = accurate + inaccurate + unsure;
+    if (sum > 0 && Math.abs(sum - 1) > 0.01)
+      return { pAccurate: accurate / sum, pInaccurate: inaccurate / sum, pUnsure: unsure / sum };
+  }
+  return { pAccurate: clamp(accurate)!, pInaccurate: clamp(inaccurate), pUnsure: clamp(unsure) };
 }
 
 /** Score one claim. Throws on API errors so the caller can fall back to a full check. */
@@ -65,8 +94,6 @@ export async function triageClaim(opts: {
   if (!res.ok)
     throw new ProviderError(statusMessage(direct ? "TypeSafe" : "OpenRouter", res.status, await res.text()), res.status);
   const body = (await res.json()) as DecisionResponse;
-  const p = body.answers?.accuracy?.probabilities?.accurate;
-  if (typeof p !== "number" || !Number.isFinite(p)) throw new Error("Decisions API returned no probability.");
   const costUsd = direct ? ((body.usage?.input_tokens ?? 0) * TYPESAFE_INPUT_USD_PER_M) / 1e6 : (body.usage?.cost ?? 0);
-  return { pAccurate: Math.min(1, Math.max(0, p)), model: body.model ?? opts.model, costUsd };
+  return { ...parseShares(body), model: body.model ?? opts.model, costUsd };
 }

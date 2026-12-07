@@ -71,6 +71,8 @@ export interface ExtractArgs extends WithLlm {
   userQuestion: string;
   /** What the user wants to know, standalone (`focusQuestion`); `userQuestion` stands in if absent. */
   userFocus?: string;
+  /** When the user asked (`questionAskedAt`), so relative times in the answer get real dates. */
+  askedAt?: number | null;
   replySoFar: string;
   passage: string;
   /** Offset of `passage` within the full message text. */
@@ -96,6 +98,7 @@ export async function extractClaims(a: ExtractArgs): Promise<Claim[]> {
   const user = P.extractorUser({
     userQuestion: a.userQuestion,
     userFocus: a.userFocus,
+    askedAt: a.askedAt ? askedOn(a.askedAt) : undefined,
     replySoFar: a.replySoFar,
     passage: a.passage,
     known,
@@ -572,7 +575,14 @@ async function triage(
       db.addClaimUsage(c.id, 0, 0, score.costUsd);
       const confident = score.pAccurate >= cfg.threshold;
       const audit = confident && Math.random() < cfg.auditRate;
-      db.setTriage(c.id, { confidence: score.pAccurate, model: score.model, audit, skip: confident && !audit });
+      db.setTriage(c.id, {
+        confidence: score.pAccurate,
+        inaccurate: score.pInaccurate,
+        unsure: score.pUnsure,
+        model: score.model,
+        audit,
+        skip: confident && !audit,
+      });
       return db.getClaim(c.id)!;
     }),
   );
@@ -601,6 +611,8 @@ export function createPipeline(opts: {
    * it's worked out; extraction waits for it. `userQuestion` stands in if absent.
    */
   userFocus?: string | Promise<string>;
+  /** When the user asked (`questionAskedAt`): given to the extractor, triage and verifier. */
+  askedAt?: number | null;
   emit: (claim: Claim) => void;
   /** Called with the number of passages currently being scanned for claims. */
   onExtracting?: (active: number) => void;
@@ -648,9 +660,10 @@ export function createPipeline(opts: {
           if (prior) opts.emit(copyVerdict(c, prior));
           else fresh.push(c);
         }
-        const toCheck = await triage(opts.triage, fresh, focus, opts.emit, opts.llm, opts.onError);
+        const triageContext = opts.askedAt ? `${focus}\n\nAsked on ${askedOn(opts.askedAt)}.` : focus;
+        const toCheck = await triage(opts.triage, fresh, triageContext, opts.emit, opts.llm, opts.onError);
 
-        const context = checkContext({ question: opts.userQuestion, focus, excerpt: passage });
+        const context = checkContext({ question: opts.userQuestion, focus, excerpt: passage, askedAt: opts.askedAt });
         await Promise.all(
           toCheck.map((c) =>
             limit(() => {
@@ -730,6 +743,23 @@ export function createChunker(minChars = 600) {
 export const userQuestions = (messages: Pick<ChatMessage, "role" | "kind" | "content">[]): string[] =>
   messages.filter((m) => m.role === "user" && m.kind === "normal" && m.content.trim()).map((m) => m.content.trim());
 
+/**
+ * When the user asked their latest question (ms since epoch), or null. "The last three days" or "the
+ * current CEO" mean something different a month later, so the checkers are told.
+ */
+export function questionAskedAt(messages: Pick<ChatMessage, "role" | "kind" | "content" | "createdAt">[]): number | null {
+  const asked = messages.filter((m) => m.role === "user" && m.kind === "normal" && m.content.trim());
+  const t = asked[asked.length - 1]?.createdAt;
+  return typeof t === "number" && Number.isFinite(t) && t > 0 ? t : null;
+}
+
+/** "Friday 23 October 2026, 09:34 UTC": a time for the prompts, unambiguous across locales. */
+export function askedOn(ms: number): string {
+  const d = new Date(ms);
+  const date = d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  return `${date.replace(",", "")}, ${d.toISOString().slice(11, 16)} UTC`;
+}
+
 /** How many of the user's latest messages `focusQuestion` reads, and how much of each. */
 const FOCUS_MESSAGES = 6;
 const FOCUS_CHARS = 1500;
@@ -763,9 +793,10 @@ export async function focusQuestion(
   }
 }
 
-/** The conversation context a claim is verified with: what was asked, and the part of the answer it's from. */
-export function checkContext(a: { question: string; focus?: string; excerpt: string }): string {
+/** The conversation context a claim is verified with: what was asked and when, and the part of the answer it's from. */
+export function checkContext(a: { question: string; focus?: string; excerpt: string; askedAt?: number | null }): string {
   const parts = [`User asked: ${a.question}`];
+  if (a.askedAt) parts.push(`Asked on: ${askedOn(a.askedAt)}`);
   if (a.focus && a.focus.trim() !== a.question.trim()) parts.push(`What the user wants to know: ${a.focus}`);
   parts.push(`Assistant replied (excerpt): ${a.excerpt}`);
   return parts.join("\n\n");

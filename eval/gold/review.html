@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gold cases · litmus</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#fafaf9; --card:#fff; --ink:#1c1917; --mute:#78716c; --line:#e7e5e4; --acc:#2563eb; --accbg:#eff6ff; --ok:#15803d; --bad:#b91c1c; --badbg:#fef2f2; --warn:#b45309; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1c1917; --card:#292524; --ink:#f5f5f4; --mute:#a8a29e; --line:#44403c; --acc:#60a5fa; --accbg:#1e293b; --ok:#4ade80; --bad:#f87171; --badbg:#3b1d1d; --warn:#fbbf24; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { position:sticky; top:0; z-index:2; background:var(--card); border-bottom:1px solid var(--line); }
+  .top { display:flex; gap:14px; align-items:center; padding:10px 20px; }
+  .tools { display:flex; gap:10px; align-items:center; padding:0 20px 10px; flex-wrap:wrap; }
+  .grow { flex:1; }
+  .tabs button { border-radius:0; margin-left:-1px; }
+  .tabs button:first-child { border-radius:7px 0 0 7px; }
+  .tabs button:last-child { border-radius:0 7px 7px 0; }
+  .bar { height:4px; background:var(--line); border-radius:2px; width:140px; overflow:hidden; display:inline-flex; }
+  .bar > i { display:block; height:100%; background:var(--ok); }
+  .bar > b { display:block; height:100%; background:var(--bad); }
+  main { max-width:900px; margin:20px auto; padding:0 20px 80px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px 22px; margin-bottom:16px; }
+  .claim { font-size:20px; line-height:1.4; font-weight:550; margin:4px 0 12px; }
+  .meta { color:var(--mute); font-size:13px; }
+  .quote { border-left:3px solid var(--line); padding-left:12px; color:var(--mute); margin:8px 0; }
+  /* What the user asked: each message on its own line, follow-ups marked, in conversation order. */
+  .asked { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin:10px 0; font-size:14px; }
+  .asked .head { color:var(--mute); font-size:12px; margin-bottom:2px; }
+  .asked .turn { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .asked .turn + .turn { margin-top:6px; }
+  .asked .turn.follow::before { content:"↳ follow-up "; color:var(--mute); font-size:12px; }
+  .asked.none { color:var(--mute); }
+  /* Judge vs expected, for resolving disagreements. */
+  .vs { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .vs > div { border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .vs h4 { margin:0 0 4px; font-size:13px; color:var(--mute); font-weight:600; }
+  .vs .v { font-weight:600; margin-bottom:4px; }
+  .vs .call + .call { border-top:1px dashed var(--line); margin-top:8px; padding-top:8px; }
+  .vs ul { margin:6px 0 0; padding-left:18px; font-size:13px; }
+  .chip.dis { background:var(--badbg); color:var(--bad); }
+  .item .asked { padding:4px 10px; margin:6px 0 2px; font-size:13px; }
+  /* In the list, long messages are cut to two lines; the label view shows them whole. */
+  .item .asked .turn { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0; }
+  .lbl { width:96px; flex:none; color:var(--mute); font-size:13px; }
+  button, select, input, textarea { font:inherit; color:inherit; }
+  button { border:1px solid var(--line); background:var(--card); border-radius:7px; padding:5px 11px; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  button.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.primary { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+  button.danger { color:var(--bad); }
+  button.small { padding:2px 8px; font-size:13px; }
+  kbd { opacity:.6; font-size:11px; margin-left:4px; font-family:inherit; }
+  select, input[type=text], input[type=search], textarea { border:1px solid var(--line); background:var(--bg); border-radius:7px; padding:5px 9px; }
+  input[type=search] { width:260px; }
+  .card .row > input[type=text], .card .row > textarea { flex:1; min-width:0; }
+  textarea { min-height:56px; resize:vertical; }
+  a { color:var(--acc); }
+  .chip { display:inline-block; font-size:12px; padding:0 7px; border-radius:9px; border:1px solid var(--line); color:var(--mute); }
+  .chip.done { color:var(--ok); border-color:currentColor; }
+  .chip.flag { color:var(--bad); border-color:currentColor; }
+  .status.err { color:var(--bad); font-size:13px; }
+  .empty { text-align:center; color:var(--mute); padding:60px 0; }
+  .keys { color:var(--mute); font-size:12px; margin-top:10px; }
+  .hints summary { cursor:pointer; color:var(--warn); }
+  .hints h4 { margin:14px 0 4px; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); }
+  .hints li { margin:4px 0; }
+  .flagbox { margin-top:8px; padding:10px 12px; border:1px solid var(--bad); border-radius:8px; background:var(--badbg); }
+  .flagbox .row { margin:6px 0 0; }
+  .flagbox input[type=text] { width:260px; }
+  .flagged-banner { color:var(--bad); }
+
+  /* list */
+  .list { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .item { display:grid; grid-template-columns:44px 1fr auto; gap:10px; padding:10px 14px; border-top:1px solid var(--line); align-items:start; cursor:default; }
+  .item:first-child { border-top:0; }
+  .item.sel { background:var(--accbg); box-shadow:inset 3px 0 0 var(--acc); }
+  .item.isflagged .text { opacity:.55; text-decoration:line-through; text-decoration-color:var(--bad); }
+  .item .n { color:var(--mute); font-size:12px; padding-top:2px; text-align:right; }
+  .item .text { font-size:15px; }
+  .item .sub { color:var(--mute); font-size:13px; margin-top:2px; }
+  .item .acts { display:flex; gap:6px; align-items:center; white-space:nowrap; }
+  .reason { color:var(--bad); font-size:13px; margin-top:3px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <strong>Gold cases</strong>
+    <span class="tabs"><button id="tab-verify">Verify by model</button><button id="tab-list">List</button><button id="tab-label">Label one by one</button></span>
+    <span class="grow"></span>
+    <span id="progress" class="meta"></span><span class="bar" title="green: labelled · red: flagged"><i id="barok"></i><b id="barbad"></b></span>
+  </div>
+  <div class="tools" id="tools"></div>
+</header>
+<main id="main"></main>
+
+<script>
+const VERDICTS = [["supported","Supported"],["partially_supported","Partly"],["misleading","Misleading"],["refuted","Refuted"],["unverifiable","Unverifiable"]];
+const VERDICT_NAME = Object.fromEntries(VERDICTS);
+const PROBLEM = new Set(["partially_supported","misleading","refuted"]);
+const IMPORTANCE = ["minor","moderate","major"];
+
+let cases = [], reasons = [];
+let mode = { "#label": "label", "#list": "list" }[location.hash] ?? "verify";
+/** Verify view state: the model family shown, which of its cases, and the label being made. */
+const V = { family: "claude", filter: "todo", i: 0, draft: null };
+const FAMILY_NAME = { claude: "Claude", gpt: "GPT", gemini: "Gemini" };
+/** List view state. `flagging` is the id whose reason picker is open. */
+const L = { q: "", filter: "all", sel: 0, flagging: null };
+/** Label view state. */
+const B = { filter: "todo", i: 0, draft: null, flagging: false };
+const vname = (v) => VERDICT_NAME[v] ?? v;
+const vlabel = (v, imp) => `${vname(v)}${imp ? ` (${imp})` : ""}`;
+
+const $ = (s) => document.querySelector(s);
+/** The user's question as a block, split into the original message and its follow-ups (see eval/gold/questions.ts). */
+function asked(c) {
+  if (!c.question) return el("div", { class: "asked none" }, "The user's question wasn't recorded.");
+  const turns = c.question.split(/\n\nFollow-up: /);
+  return el("div", { class: "asked" },
+    el("div", { class: "head" }, turns.length > 1 ? `User asked (${turns.length} messages, the last is the one answered)` : "User asked",
+      c.askedAt ? ` · ${new Date(c.askedAt).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}` : ""),
+    ...turns.map((t, i) => el("div", { class: `turn${i ? " follow" : ""}`, title: t }, t)));
+}
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k === "value") e.value = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return e;
+}
+/** Links from model output and old data: only plain web URLs become clickable. */
+const safeHref = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; } };
+const origin = (c) => (c.origin === "chat" ? "your chats" : "old eval");
+
+async function api(path, body) {
+  const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`);
+  return out;
+}
+
+async function load() {
+  [cases, reasons] = await Promise.all([api("/api/cases"), api("/api/reasons")]);
+  render();
+}
+
+
+function setMode(m) { mode = m; history.replaceState(null, "", `#${m}`); render(); window.scrollTo(0, 0); }
+
+function render() {
+  const done = cases.filter((c) => c.label && !c.flag).length, flagged = cases.filter((c) => c.flag).length;
+  $("#progress").textContent = `${cases.length} cases · ${done} labelled · ${flagged} flagged`;
+  $("#barok").style.width = `${cases.length ? (140 * done) / cases.length : 0}px`;
+  $("#barbad").style.width = `${cases.length ? (140 * flagged) / cases.length : 0}px`;
+  $("#tab-list").className = mode === "list" ? "on" : "";
+  $("#tab-label").className = mode === "label" ? "on" : "";
+  if (!cases.length) { $("#tools").replaceChildren(); $("#main").replaceChildren(el("div", { class: "empty" }, "No cases yet. Run: npx tsx eval/gold/build.ts")); return; }
+  $("#tab-verify").className = mode === "verify" ? "on" : "";
+  mode === "list" ? renderList() : mode === "label" ? renderLabel() : renderVerify();
+}
+
+// ---------- flagging (shared) ----------
+
+async function setFlag(c, reason) {
+  const out = await api("/api/flag", { id: c.id, flag: reason == null ? null : { reason } });
+  c.flag = out.flag;
+}
+
+/** The reason picker: quick reasons on number keys, or your own text. */
+function flagPicker(c, onDone) {
+  const other = el("input", { type: "text", placeholder: "Other reason…", onkeydown: (e) => {
+    if (e.key === "Enter" && other.value.trim()) { e.preventDefault(); pick(other.value); }
+    if (e.key === "Escape") { e.preventDefault(); onDone(false); }
+  } });
+  const status = el("span", { class: "status err" });
+  async function pick(reason) {
+    try { await setFlag(c, reason); onDone(true); }
+    catch (e) { status.textContent = `Not saved: ${e.message}`; }
+  }
+  flagPicker.pick = (k) => reasons[k] && pick(reasons[k]);
+  return el("div", { class: "flagbox" },
+    el("div", { class: "meta" }, "Why is this case bad? Press 1–5, or type your own reason. It will be left out of runs and reports."),
+    el("div", { class: "row" }, ...reasons.map((r, k) => el("button", { class: "small", onclick: () => pick(r) }, r, el("kbd", {}, k + 1)))),
+    el("div", { class: "row" }, other, el("button", { class: "small", onclick: () => other.value.trim() && pick(other.value) }, "Flag"),
+      el("button", { class: "small", onclick: () => onDone(false) }, "Cancel", el("kbd", {}, "esc")), status));
+}
+
+// ---------- list view ----------
+
+function listView() {
+  const q = L.q.trim().toLowerCase();
+  return cases.filter((c) => {
+    const f = L.filter;
+    if (f === "ok" && c.flag) return false;
+    if (f === "flagged" && !c.flag) return false;
+    if (f === "unlabelled" && (c.label || c.flag)) return false;
+    if ((f === "chat" || f === "verifier-eval") && c.origin !== f) return false;
+    return !q || c.claim.toLowerCase().includes(q) || c.quote.toLowerCase().includes(q) || c.id.toLowerCase().includes(q) || c.question.toLowerCase().includes(q) || (c.flag?.reason ?? "").toLowerCase().includes(q);
+  });
+}
+
+function renderList() {
+  const search = el("input", { type: "search", placeholder: "Search  ( / )", value: L.q, id: "search",
+    oninput: (e) => { L.q = e.target.value; L.sel = 0; L.flagging = null; renderListBody(); } });
+  const filter = el("select", { onchange: (e) => { L.filter = e.target.value; L.sel = 0; L.flagging = null; renderListBody(); } },
+    ...[["all","All"],["ok","Not flagged"],["flagged","Flagged"],["unlabelled","Unlabelled"],["chat","From your chats"],["verifier-eval","From the old eval"]]
+      .map(([v, t]) => el("option", { value: v, selected: L.filter === v }, t)));
+  $("#tools").replaceChildren(search, filter, el("span", { id: "count", class: "meta" }), el("span", { class: "grow" }),
+    el("span", { class: "meta" }, "j/k move · f flag · u unflag · Enter label · / search"));
+  renderListBody();
+}
+
+function renderListBody() {
+  const view = listView();
+  L.sel = Math.min(L.sel, Math.max(0, view.length - 1));
+  $("#count").textContent = `${view.length} shown`;
+  if (!view.length) { $("#main").replaceChildren(el("div", { class: "empty" }, "Nothing matches.")); return; }
+  const list = el("div", { class: "list" }, ...view.map((c, k) => {
+    const sel = k === L.sel;
+    const acts = c.flag
+      ? el("span", { class: "acts" }, el("span", { class: "chip flag" }, "flagged"), el("button", { class: "small", onclick: (e) => { e.stopPropagation(); unflag(c); } }, "Unflag"))
+      : el("span", { class: "acts" },
+          c.label ? el("span", { class: "chip done", title: "your label" }, VERDICT_NAME[c.label.verdict]) : null,
+          el("button", { class: "small danger", onclick: (e) => { e.stopPropagation(); L.sel = k; L.flagging = c.id; renderListBody(); } }, "Flag"),
+          el("button", { class: "small", title: "Label this case", onclick: (e) => { e.stopPropagation(); openInLabeller(c); } }, "Label"));
+    return el("div", { class: `item${sel ? " sel" : ""}${c.flag ? " isflagged" : ""}`, "data-k": k, onclick: () => { if (L.sel !== k) { L.sel = k; L.flagging = null; renderListBody(); } } },
+      el("div", { class: "n" }, k + 1),
+      el("div", {},
+        el("div", { class: "text" }, c.claim),
+        c.quote && c.quote !== c.claim ? el("div", { class: "sub" }, "“", c.quote, "”") : null,
+        c.origin === "chat" || c.question ? asked(c) : null,
+        el("div", { class: "sub" }, `${origin(c)} · ${c.strictness}`, c.set ? ` · ${c.set.family} set` : ""),
+        c.flag ? el("div", { class: "reason" }, "Flagged: ", c.flag.reason) : null,
+        L.flagging === c.id ? flagPicker(c, (saved) => {
+          L.flagging = null;
+          // Step to the next case, unless the flagged one dropped out of this filter (then it's already next).
+          if (saved && listView().length === view.length) L.sel++;
+          render();
+        }) : null),
+      acts);
+  }));
+  $("#main").replaceChildren(list);
+  list.querySelector(".item.sel")?.scrollIntoView({ block: "nearest" });
+}
+
+async function unflag(c) {
+  try { await setFlag(c, null); render(); }
+  catch (e) { alert(`Not saved: ${e.message}`); }
+}
+
+function openInLabeller(c) {
+  B.filter = "all"; B.draft = null; B.flagging = false;
+  B.i = Math.max(0, labelView().findIndex((x) => x.id === c.id));
+  setMode("label");
+}
+
+// ---------- label view ----------
+
+function labelView() {
+  const f = B.filter;
+  return cases.filter((c) => f === "all" ? true : f === "todo" ? !c.label && !c.flag : f === "done" ? !!c.label && !c.flag : f === "flagged" ? !!c.flag
+    : c.origin === f);
+}
+
+function startDraft(c) {
+  const l = c.label;
+  B.draft = l ? { ...l, acceptable: [...l.acceptable], id: c.id } : { id: c.id, verdict: null, acceptable: [], importance: null, note: "", evidence: "", sawHints: false };
+}
+
+function renderLabel() {
+  const view = labelView();
+  B.i = Math.min(B.i, Math.max(0, view.length - 1));
+  const filter = el("select", { onchange: (e) => { B.filter = e.target.value; B.i = 0; B.draft = null; B.flagging = false; render(); } },
+    ...[["todo","Unlabelled"],["all","All"],["done","Labelled"],["flagged","Flagged"],["chat","From your chats"],["verifier-eval","From the old eval"]]
+      .map(([v, t]) => el("option", { value: v, selected: B.filter === v }, t)));
+  $("#tools").replaceChildren(filter, el("button", { onclick: () => move(-1) }, "← Prev"),
+    el("span", { class: "meta" }, view.length ? `${B.i + 1} of ${view.length}` : ""), el("button", { onclick: () => move(1) }, "Next →"));
+
+  const main = $("#main");
+  main.replaceChildren();
+  const c = view[B.i];
+  if (!c) { main.append(el("div", { class: "empty" }, "Nothing here. Try another filter.")); return; }
+  if (!B.draft || B.draft.id !== c.id) startDraft(c);
+  const d = B.draft;
+
+  const q = encodeURIComponent(c.claim);
+  main.append(el("div", { class: "card" },
+    el("div", { class: "meta" }, c.id, " · from ", origin(c), " · ", c.strictness),
+    el("div", { class: "claim" }, c.claim),
+    c.quote && c.quote !== c.claim ? el("div", { class: "quote" }, "Original wording: ", c.quote) : null,
+    asked(c),
+    el("div", { class: "row" },
+      el("a", { href: `https://www.google.com/search?q=${q}`, target: "_blank", rel: "noopener noreferrer" }, "Search the web ↗"),
+      el("a", { href: `https://en.wikipedia.org/w/index.php?search=${q}`, target: "_blank", rel: "noopener noreferrer" }, "Wikipedia ↗")),
+    c.flag
+      ? el("div", { class: "row flagged-banner" }, `Flagged as bad: ${c.flag.reason}. Left out of runs and reports.`, el("button", { class: "small", onclick: () => unflag(c) }, "Unflag"))
+      : B.flagging
+        ? flagPicker(c, (saved) => {
+            B.flagging = false;
+            if (saved) { B.draft = null; if (labelView().length === view.length && B.i < view.length - 1) B.i++; }
+            render();
+          })
+        : el("div", { class: "row" }, el("button", { class: "small danger", onclick: () => { B.flagging = true; render(); } }, "Flag as bad", el("kbd", {}, "x"))),
+  ));
+
+
+  const vrow = el("div", { class: "row" }, el("span", { class: "lbl" }, "Verdict"),
+    ...VERDICTS.map(([v, name], k) => el("button", { class: d.verdict === v ? "on" : "", onclick: () => setVerdict(v) }, name, el("kbd", {}, k + 1))));
+  const irow = PROBLEM.has(d.verdict) ? el("div", { class: "row" }, el("span", { class: "lbl" }, "Importance"),
+    ...IMPORTANCE.map((v, k) => el("button", { class: d.importance === v ? "on" : "", onclick: () => { d.importance = v; render(); } }, v, el("kbd", {}, "qwe"[k]))),
+    el("span", { class: "meta" }, "minor errors aren't shown to users")) : null;
+  const arow = d.verdict ? el("div", { class: "row" }, el("span", { class: "lbl" }, "Also accept"),
+    ...VERDICTS.filter(([v]) => v !== d.verdict).map(([v, name]) => el("label", {},
+      el("input", { type: "checkbox", checked: d.acceptable.includes(v), onchange: (e) => {
+        d.acceptable = e.target.checked ? [...d.acceptable, v] : d.acceptable.filter((x) => x !== v); } }), " ", name))) : null;
+  const note = el("textarea", { placeholder: "Why (optional)" }); note.value = d.note; note.oninput = () => (d.note = note.value);
+  const ev = el("input", { type: "text", placeholder: "Evidence URL (optional)" }); ev.value = d.evidence; ev.oninput = () => (d.evidence = ev.value);
+  main.append(el("div", { class: "card" }, vrow, irow, arow,
+    el("div", { class: "row" }, el("span", { class: "lbl" }, "Note"), note),
+    el("div", { class: "row" }, el("span", { class: "lbl" }, "Evidence"), ev),
+    el("div", { class: "row" }, el("span", { class: "lbl" }),
+      el("button", { class: "primary", onclick: save }, "Save and next", el("kbd", {}, "↵")),
+      c.label ? el("button", { onclick: clearLabel }, "Clear label") : null, el("span", { class: "status err", id: "status" })),
+    d.sawHints ? el("div", { class: "meta" }, "You've seen the hints for this case, so the label is marked as not blind.") : null,
+    el("div", { class: "keys" }, `Keys: 1–5 verdict, q/w/e importance, x flag as bad, Enter save, ←/→ move. Keys are off while typing in a field.`)));
+  main.append(hints(c));
+}
+
+function hints(c) {
+  const d = el("details", { class: "card hints" });
+  d.open = B.draft.sawHints;
+  d.append(el("summary", {}, "Show hints: the app's earlier verdict and the old eval's label (makes this label not blind)"));
+  d.addEventListener("toggle", () => { if (d.open && !B.draft.sawHints) { B.draft.sawHints = true; render(); } });
+  const p = c.hints?.proposed, a = c.hints?.app;
+  if (p) d.append(el("h4", {}, "Old eval's label"),
+    el("div", {}, VERDICT_NAME[p.verdict] ?? p.verdict, p.importance ? ` (${p.importance.join(" or ")})` : "", p.acceptable.length > 1 ? `; also ok: ${p.acceptable.filter((v) => v !== p.verdict).join(", ")}` : ""),
+    el("div", { class: "meta" }, p.rationale),
+    el("div", { class: "row" }, el("button", { class: "small", onclick: () => {
+      const dr = B.draft;
+      dr.verdict = p.verdict; dr.acceptable = p.acceptable.filter((v) => v !== p.verdict);
+      dr.importance = PROBLEM.has(p.verdict) ? (p.importance?.[p.importance.length - 1] ?? "moderate") : null;
+      dr.note = dr.note || p.rationale; render(); } }, "Use this label")));
+  if (a) {
+    d.append(el("h4", {}, "App's verdict when it ran"),
+      el("div", {}, a.status, a.importance ? ` (${a.importance})` : "", a.confidence != null ? `, confidence ${a.confidence}` : "",
+        a.verifierModel ? ` · ${a.verifierModel}` : "", a.jev != null ? ` · Jev P(accurate) ${a.jev.toFixed(2)}` : ""),
+      a.summary ? el("div", {}, a.summary) : null,
+      a.correction ? el("div", { class: "meta" }, "Correction: ", a.correction) : null);
+    if (a.sources?.length) d.append(el("ul", {}, ...a.sources.map((s) => {
+      const href = safeHref(s.url);
+      return el("li", {}, href ? el("a", { href, target: "_blank", rel: "noopener noreferrer" }, s.title || s.url) : (s.title || s.url),
+        ` (${s.stance})`, s.quote ? el("div", { class: "meta" }, `“${s.quote}”`) : null);
+    })));
+  }
+  if (!p && !a) d.append(el("div", { class: "meta" }, "No hints for this case."));
+  return d;
+}
+
+function setVerdict(v) {
+  const d = B.draft;
+  d.verdict = v;
+  d.acceptable = d.acceptable.filter((x) => x !== v);
+  if (!PROBLEM.has(v)) d.importance = null;
+  else if (!d.importance) d.importance = "moderate";
+  render();
+}
+
+async function save() {
+  const c = labelView()[B.i];
+  const { id, ...label } = B.draft;
+  if (!label.verdict) { $("#status").textContent = "Pick a verdict first."; return; }
+  try {
+    const before = labelView();
+    c.label = (await api("/api/label", { id: c.id, label })).label;
+    // If the case dropped out of the filtered view, the same index now points at the next one.
+    B.draft = null;
+    if (labelView().length === before.length && B.i < before.length - 1) B.i++;
+    render();
+    window.scrollTo(0, 0);
+  } catch (e) { $("#status").textContent = `Not saved: ${e.message}`; }
+}
+
+async function clearLabel() {
+  const c = labelView()[B.i];
+  try { await api("/api/label", { id: c.id, label: null }); c.label = null; B.draft = null; render(); }
+  catch (e) { $("#status").textContent = `Not cleared: ${e.message}`; }
+}
+
+function move(d) {
+  const n = labelView().length;
+  if (!n) return;
+  B.i = Math.min(n - 1, Math.max(0, B.i + d)); B.draft = null; B.flagging = false; render(); window.scrollTo(0, 0);
+}
+
+// ---------- verify by model ----------
+
+const inSet = (c, f) => c.set?.family === f && !c.flag;
+/** Verdict text without the **bold** markers the app renders. */
+const plain = (t) => t.replace(/\*\*/g, "");
+function verifyView() {
+  return cases.filter((c) => inSet(c, V.family) && (V.filter === "all" || !c.label));
+}
+function moveV(d) {
+  const n = verifyView().length;
+  if (!n) return;
+  V.i = Math.min(n - 1, Math.max(0, V.i + d)); V.draft = null; V.flagging = false; render(); window.scrollTo(0, 0);
+}
+
+/** Save your verdict on the model's verdict as the case's label, then go to the next case. */
+async function saveVerify(c, pick) {
+  const v = c.set.verdict;
+  const right = v && pick.verdict === v.verdict;
+  const label = {
+    verdict: pick.verdict, acceptable: [], importance: PROBLEM.has(pick.verdict) ? pick.importance || "moderate" : null,
+    note: V.draft?.note || (right ? "" : `${v ? `${FAMILY_NAME[c.set.family]} said ${v.verdict}` : ""}`),
+    evidence: V.draft?.evidence || "", sawHints: true,
+  };
+  try {
+    const before = verifyView().length;
+    c.label = (await api("/api/label", { id: c.id, label })).label;
+    V.draft = null;
+    if (verifyView().length === before && V.i < before - 1) V.i++;
+    render(); window.scrollTo(0, 0);
+  } catch (e) { $("#status").textContent = `Not saved: ${e.message}`; }
+}
+
+function renderVerify() {
+  const tabs = el("span", { class: "tabs" }, ...Object.keys(FAMILY_NAME).map((f) => {
+    const all = cases.filter((c) => inSet(c, f)), done = all.filter((c) => c.label).length;
+    return el("button", { class: V.family === f ? "on" : "", onclick: () => { V.family = f; V.i = 0; V.draft = null; render(); } },
+      `${FAMILY_NAME[f]} ${done}/${all.length}`);
+  }));
+  const filter = el("select", { onchange: (e) => { V.filter = e.target.value; V.i = 0; V.draft = null; render(); } },
+    ...[["todo", "To verify"], ["all", "All in this set"]].map(([v, t]) => el("option", { value: v, selected: V.filter === v }, t)));
+  const view = verifyView();
+  V.i = Math.min(V.i, Math.max(0, view.length - 1));
+  $("#tools").replaceChildren(tabs, filter, el("button", { onclick: () => moveV(-1) }, "← Prev"),
+    el("span", { class: "meta" }, view.length ? `${V.i + 1} of ${view.length}` : ""), el("button", { onclick: () => moveV(1) }, "Next →"));
+
+  const main = $("#main");
+  main.replaceChildren();
+  if (!cases.some((c) => c.set)) { main.append(el("div", { class: "empty" }, "No per-model sets yet. Pick them with: npx tsx eval/gold/sets.ts")); return; }
+  const c = view[V.i];
+  if (!c) { main.append(el("div", { class: "empty" }, V.filter === "todo" ? `All of ${FAMILY_NAME[V.family]}'s set is verified.` : "This set is empty.")); return; }
+  const v = c.set.verdict;
+  if (!V.draft || V.draft.id !== c.id) V.draft = { id: c.id, verdict: c.label?.verdict ?? null, importance: c.label?.importance ?? null, note: c.label?.note ?? "", evidence: c.label?.evidence ?? "" };
+  const d = V.draft;
+
+  const q = encodeURIComponent(c.claim);
+  main.append(el("div", { class: "card" },
+    el("div", { class: "meta" }, c.id, " · ", c.strictness),
+    el("div", { class: "claim" }, c.claim),
+    c.quote && c.quote !== c.claim ? el("div", { class: "quote" }, "Original wording: ", c.quote) : null,
+    asked(c),
+    el("div", { class: "row" },
+      el("a", { href: `https://www.google.com/search?q=${q}`, target: "_blank", rel: "noopener noreferrer" }, "Search the web ↗"),
+      el("a", { href: `https://en.wikipedia.org/w/index.php?search=${q}`, target: "_blank", rel: "noopener noreferrer" }, "Wikipedia ↗")),
+    V.flagging
+      ? flagPicker(c, (saved) => { V.flagging = false; if (saved) V.draft = null; render(); })
+      : el("div", { class: "row" }, el("button", { class: "small danger", onclick: () => { V.flagging = true; render(); } }, "Flag as bad", el("kbd", {}, "x")))));
+
+  if (!v) {
+    main.append(el("div", { class: "card meta" }, `${FAMILY_NAME[c.set.family]} hasn't checked this claim yet. Get its verdicts with: npx tsx eval/gold/sets.ts --go`));
+    return;
+  }
+  const right = c.label && c.label.verdict === v.verdict;
+  main.append(el("div", { class: "card" },
+    el("div", { class: "meta" }, `${FAMILY_NAME[c.set.family]}'s verdict · ${v.model}`, v.confidence != null ? ` · confidence ${v.confidence}` : ""),
+    el("div", { class: "claim", style: "font-size:18px" }, vlabel(v.verdict, PROBLEM.has(v.verdict) ? v.importance : null)),
+    v.summary ? el("div", {}, plain(v.summary)) : null,
+    v.correction ? el("div", { class: "meta", style: "margin-top:4px" }, "Correction: ", plain(v.correction)) : null,
+    v.sources?.length ? el("ul", {}, ...v.sources.map((s) => {
+      const href = safeHref(s.url);
+      return el("li", {}, href ? el("a", { href, target: "_blank", rel: "noopener noreferrer" }, s.title || new URL(href).hostname) : (s.title || s.url),
+        ` (${s.stance})`, s.quote ? el("div", { class: "meta" }, `“${s.quote}”`) : null);
+    })) : el("div", { class: "meta", style: "margin-top:4px" }, "No sources."),
+    c.label ? el("div", { class: `row ${right ? "" : "flagged-banner"}` }, right ? "✓ You verified this as right." : `✗ You marked it wrong: should be ${vlabel(c.label.verdict, c.label.importance)}.`) : null));
+
+  const pick = el("div", { class: "row" }, el("span", { class: "lbl" }, "Should be"),
+    ...VERDICTS.map(([val, name], k) => el("button", { class: d.verdict === val ? "on" : "", onclick: () => {
+      d.verdict = val; d.importance = PROBLEM.has(val) ? (d.importance || "moderate") : null; render(); } }, name, el("kbd", {}, k + 1))));
+  const imp = PROBLEM.has(d.verdict) ? el("div", { class: "row" }, el("span", { class: "lbl" }, "Importance"),
+    ...IMPORTANCE.map((val, k) => el("button", { class: d.importance === val ? "on" : "", onclick: () => { d.importance = val; render(); } }, val, el("kbd", {}, "qwe"[k]))),
+    el("span", { class: "meta" }, "minor errors aren't shown to users")) : null;
+  const note = el("textarea", { placeholder: "Why (optional)" }); note.value = d.note; note.oninput = () => (d.note = note.value);
+  const ev = el("input", { type: "text", placeholder: "Evidence URL (optional)" }); ev.value = d.evidence; ev.oninput = () => (d.evidence = ev.value);
+  main.append(el("div", { class: "card" },
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: () => saveVerify(c, { verdict: v.verdict, importance: PROBLEM.has(v.verdict) ? (v.importance || "moderate") : null }) }, "✓ Right", el("kbd", {}, "y")),
+      el("span", { class: "meta" }, "or pick what it should be, then Save")),
+    pick, imp,
+    el("div", { class: "row" }, el("span", { class: "lbl" }, "Note"), note),
+    el("div", { class: "row" }, el("span", { class: "lbl" }, "Evidence"), ev),
+    el("div", { class: "row" }, el("span", { class: "lbl" }),
+      el("button", { onclick: () => d.verdict && saveVerify(c, d), disabled: !d.verdict }, "Save and next", el("kbd", {}, "↵")),
+      el("span", { class: "status err", id: "status" })),
+    el("div", { class: "keys" }, "Keys: y right, 1–5 what it should be, q/w/e importance, Enter save, ←/→ move, x flag as bad. Keys are off while typing in a field.")));
+}
+
+// ---------- keys ----------
+
+$("#tab-verify").onclick = () => setMode("verify");
+$("#tab-list").onclick = () => setMode("list");
+$("#tab-label").onclick = () => setMode("label");
+document.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const typing = e.target.closest("input, textarea, select");
+  const k = e.key;
+  const flaggingNow = mode === "list" ? L.flagging : mode === "verify" ? V.flagging : B.flagging;
+  // In the reason picker, number keys pick a reason (unless typing your own) and Esc cancels.
+  if (flaggingNow) {
+    if (k === "Escape") { if (mode === "list") L.flagging = null; else if (mode === "verify") V.flagging = false; else B.flagging = false; render(); e.preventDefault(); }
+    else if (!typing && k >= "1" && k <= "9") { flagPicker.pick(+k - 1); e.preventDefault(); }
+    return;
+  }
+  if (typing) {
+    if (k === "Escape") e.target.blur();
+    return;
+  }
+  if (mode === "verify") {
+    const c = verifyView()[V.i];
+    if (k === "ArrowRight" || k === "j") moveV(1);
+    else if (k === "ArrowLeft" || k === "k") moveV(-1);
+    else if (!c || !V.draft) return;
+    else if (k === "y" && c.set?.verdict) saveVerify(c, { verdict: c.set.verdict.verdict, importance: PROBLEM.has(c.set.verdict.verdict) ? (c.set.verdict.importance || "moderate") : null });
+    else if (k >= "1" && k <= "5") { const v = VERDICTS[+k - 1][0]; V.draft.verdict = v; V.draft.importance = PROBLEM.has(v) ? (V.draft.importance || "moderate") : null; render(); }
+    else if ("qwe".includes(k) && k.length === 1 && PROBLEM.has(V.draft.verdict)) { V.draft.importance = IMPORTANCE["qwe".indexOf(k)]; render(); }
+    else if (k === "Enter" && V.draft.verdict) saveVerify(c, V.draft);
+    else if (k === "x" && !c.flag) { V.flagging = true; render(); }
+    else return;
+    e.preventDefault();
+    return;
+  }
+  if (mode === "list") {
+    const view = listView(), c = view[L.sel];
+    if (k === "j" || k === "ArrowDown") L.sel = Math.min(view.length - 1, L.sel + 1);
+    else if (k === "k" || k === "ArrowUp") L.sel = Math.max(0, L.sel - 1);
+    else if (k === "/") { $("#search").focus(); e.preventDefault(); return; }
+    else if (k === "f" && c && !c.flag) L.flagging = c.id;
+    else if (k === "u" && c?.flag) { unflag(c); e.preventDefault(); return; }
+    else if ((k === "Enter" || k === "l") && c) { openInLabeller(c); e.preventDefault(); return; }
+    else return;
+    e.preventDefault();
+    renderListBody();
+    return;
+  }
+  if (!B.draft) return;
+  if (k >= "1" && k <= "5") setVerdict(VERDICTS[+k - 1][0]);
+  else if (k === "x" && !labelView()[B.i]?.flag) { B.flagging = true; render(); }
+  else if ("qwe".includes(k) && k.length === 1 && PROBLEM.has(B.draft.verdict)) { B.draft.importance = IMPORTANCE["qwe".indexOf(k)]; render(); }
+  else if (k === "Enter") save();
+  else if (k === "ArrowLeft") move(-1);
+  else if (k === "ArrowRight") move(1);
+  else return;
+  e.preventDefault();
+});
+load().catch((e) => { $("#main").replaceChildren(el("div", { class: "empty" }, `Couldn't load cases: ${e.message}`)); });
+</script>
+</body>
+</html>

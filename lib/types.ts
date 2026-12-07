@@ -86,6 +86,13 @@ export interface Claim {
   duplicateOf: string | null;
   /** Triage model's probability that the claim is accurate, if triage ran. */
   triageConfidence: number | null;
+  /**
+   * The triage model's other two shares: that the claim is wrong, and that it can't say. Null if
+   * triage didn't run, the model didn't give them, or the claim predates them. A low
+   * `triageConfidence` with a high `triageUnsure` means "needs looking up", not "probably wrong".
+   */
+  triageInaccurate: number | null;
+  triageUnsure: number | null;
   triageModel: string | null;
   /** True when triage would have skipped the check but it ran anyway as a random audit. */
   triageAudit: boolean;
