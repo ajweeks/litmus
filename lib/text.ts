@@ -4,8 +4,11 @@ const SMART = /[‘’‚‛′]/g;
 const SMART_D = /[“”„‟″]/g;
 const DASHES = /[‐-―−]/g;
 
-/** Characters that markdown adds or that differ cosmetically between raw and rendered text. */
-const IGNORED = /[*_`#>\[\]]/;
+/**
+ * Characters that markdown adds or that differ cosmetically between raw and rendered text. `|` is
+ * table syntax: a quote of a table row keeps it, but the rendered row has only the cells' text.
+ */
+const IGNORED = /[*_`#>\[\]|]/;
 
 /**
  * Normalise text for matching and keep a map from each normalised character back to its

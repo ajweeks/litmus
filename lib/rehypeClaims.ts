@@ -20,6 +20,9 @@ export function rehypeClaims(options: { claims: HighlightTarget[] }) {
     const walk = (node: Element | Root) => {
       for (const child of node.children) {
         if (child.type === "text") {
+          // The whitespace between table rows and cells: a <mark> can't go there, and each cell
+          // already ends with a break below.
+          if (node.type === "element" && /^(table|thead|tbody|tfoot|tr)$/.test(node.tagName)) continue;
           refs.push({ node: child, parent: node, start: full.length });
           full += child.value;
         } else if (child.type === "element") {
