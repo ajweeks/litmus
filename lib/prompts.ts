@@ -3,16 +3,19 @@
 
 import type { Strictness } from "./types";
 
+/** Shared by the levels that extract judgments: what practical guidance is, and why it isn't checked. */
+const RULES_OF_THUMB = `Also skip the hedged rules of thumb that practical advice rests on ("local action usually gives you the most leverage", "the barriers are often lower than people assume", "a sensible way to choose is..."): they are reasonable guidance, not claims a source could settle. Extract a judgment only when it is stated as settled fact, or when it makes a specific checkable claim (a figure, a named study, what experts say).`;
+
 const SCOPE: Record<Strictness, string> = {
   facts: `Extract only empirical claims: statements that are true or false regardless of opinion and could be checked against a reliable source. Examples: dates, numbers, quantities, names, locations, quotations, attributions ("X said Y", "X invented Y"), historical events, scientific or technical facts, statements about what a law, paper, product or API does. Use category "empirical" for all of them.
 
-Skip opinions, advice, hedged speculation, definitions the assistant is merely proposing, code the assistant wrote, and statements about the conversation itself.`,
+Skip opinions, advice and the rules of thumb behind it, hedged speculation, definitions the assistant is merely proposing, code the assistant wrote, and statements about the conversation itself.`,
 
   judgments: `Extract empirical claims (category "empirical"): statements that are true or false regardless of opinion, such as dates, numbers, names, attributions, events, and scientific or technical facts.
 
 Also extract interpretive claims (category "interpretive"): contestable judgments that are presented as settled, where informed experts might reasonably disagree or where the evidence could be weighed. Examples: "X was the most significant cause of Y", "this study is widely regarded as flawed", "experts agree that...", "the consensus is...", "X is the best approach for Y".
 
-Skip clearly-labelled personal opinions, advice, code, and statements about the conversation itself.`,
+Skip clearly-labelled personal opinions, advice, code, and statements about the conversation itself. ${RULES_OF_THUMB}`,
 
   critique: `Extract empirical claims (category "empirical"): checkable facts such as dates, numbers, names, attributions, events, and scientific or technical facts.
 
@@ -20,7 +23,7 @@ Extract interpretive claims (category "interpretive"): contestable judgments pre
 
 Also extract framing issues (category "framing"): spans where wording could leave a reader with a false impression even if each word is defensible. This includes cherry-picked statistics, missing important caveats or base rates, false balance, overstated certainty, causal language for correlational evidence, and outdated information presented as current. For framing items, the "claim" field should state the impression the span creates (for example "Implies that X causes Y").
 
-Skip advice, code, and statements about the conversation itself.`,
+Skip advice, code, and statements about the conversation itself. ${RULES_OF_THUMB} A hedge ("usually", "often", "can") is not overstated certainty.`,
 };
 
 export function extractorSystem(strictness: Strictness): string {
@@ -34,6 +37,8 @@ For each claim:
 - "category": as described above.
 - "duplicate_of": the ID of a known claim that states exactly the same proposition, or null. A duplicate's verdict, finding and correction are copied without a new check, so only use it when every word of that verdict would be right for this claim too: same subject, same figures, dates and qualifiers, and the same status in time (planned, ongoing or completed). "Artemis II is planned as a crewed flight around the Moon" and "Artemis II flew around the Moon without landing" are about the same mission but are not duplicates: one says it hasn't happened yet, the other that it has. When in doubt, use null and list the claim in related_ids instead.
 - "related_ids": IDs of known claims about closely related facts (for example the same event or quantity), excluding the duplicate. Usually empty.
+
+Never extract the assistant's remarks about its own answer: where a figure or statement comes from, how it was worked out, or how far to trust it. For example "This is my own estimate", "These numbers are my own calculation, not an official statistic", "I'm not certain about this", "Based on my rough reckoning". Whether the assistant made an estimate is not something a source can check. If such a sentence also states an independent fact (such as the published figure the estimate starts from), extract only that fact.
 
 Keep each claim at the precision it was stated: "around 1,600 metres" is a claim about an approximate figure, not an exact one. Combine closely linked facts in one sentence into one claim. If the passage has nothing that fits, return an empty list.
 
@@ -78,6 +83,10 @@ const VERDICTS = `Judge the claim the way a careful expert would judge a convers
 
 Many quantities have no single right value: nutrition figures (grams of protein in tofu), population and cost estimates, durations, yields, and anything that varies by brand, variety, method, region or source. For these, the claim is "supported" if the stated value or range falls within what reputable sources report, even if one source gives a different number. Never "correct" one reasonable figure to another reasonable figure; only flag it if it falls clearly outside the range sources give.
 
+Judge a hedged claim at its hedge. "Usually", "often", "tends to", "can", "might", "could" and "mostly" claim a tendency or a possibility, not a rule: exceptions, "it depends" and variation between cases don't count against them. Only evidence that the tendency is false (that it's rare, or the reverse is usual) does.
+
+The absence of a study confirming a claim is not a problem with the claim. Practical judgments, rules of thumb and plausible reasoning that sources are consistent with and nothing contradicts are "supported"; if sources don't bear on it at all, use "unverifiable". Never give "partially_supported" or "misleading" because something is "not established", "not proven in general" or "not universal", and don't fault a claim for being less than universal when it never claimed to be. Read the claim in its context: a figure the conversation clearly ties to one country or case is not a claim about every case.
+
 Set a high bar for "misleading". A confident tone, enthusiasm, emphasis, a simplification, or a missing caveat that wouldn't change what a reader does is not misleading. Use it only when a typical reader would come away believing something specific and false that matters to them. When you're torn between "supported" and a problem verdict, choose "supported".
 
 Choose one verdict:
@@ -99,7 +108,7 @@ export function verifierSystem(strictness: Strictness, today: string, mode: "too
       ? ""
       : `
 
-Interpretive claims: decide whether the claim fairly represents the balance of expert opinion and evidence. If it presents a genuinely contested view as settled (where serious experts actually disagree, not just a few dissenters), use "misleading" and say what the disagreement is. Strong but mainstream judgments are "supported".${
+Interpretive claims: decide whether the claim fairly represents the balance of expert opinion and evidence. If it presents a genuinely contested view as settled (where serious experts actually disagree, not just a few dissenters), use "misleading" and say what the disagreement is. Strong but mainstream judgments are "supported", and so are reasonable practical judgments that informed people would broadly accept even if no study measures them; "misleading" needs actual expert disagreement or evidence pointing the other way, not a lack of evidence.${
           strictness === "critique"
             ? `
 

@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import type { ToolActivity } from "@/lib/types";
 import { modelLabel } from "@/lib/models";
 import { hostname } from "./status";
+import { stripTracking } from "@/lib/links";
 
 /** The latest heading the summary gave (summaries often start sections with **a title**), else its last line. */
 function liveLine(text: string): string {
@@ -74,7 +75,7 @@ export function Thinking({
                 <li key={i}>
                   <span className="activity__kind">{a.kind}</span>{" "}
                   {a.kind === "fetch" && isUrl(a.label) ? (
-                    <a href={a.label} target="_blank" rel="noreferrer noopener">
+                    <a href={stripTracking(a.label)} target="_blank" rel="noreferrer noopener">
                       {hostname(a.label)}
                     </a>
                   ) : (
@@ -83,7 +84,7 @@ export function Thinking({
                   {a.results && a.results.length > 0 && (
                     <span className="activity__results">
                       {a.results.filter((r) => isUrl(r.url)).map((r, j) => (
-                        <a key={`${j}-${r.url}`} href={r.url} target="_blank" rel="noreferrer noopener" title={r.title}>
+                        <a key={`${j}-${r.url}`} href={stripTracking(r.url)} target="_blank" rel="noreferrer noopener" title={r.title}>
                           {hostname(r.url)}
                         </a>
                       ))}

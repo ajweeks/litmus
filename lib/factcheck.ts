@@ -7,7 +7,7 @@ import { z } from "zod";
 import * as db from "./db";
 import { estimateCost, inputTokens, webSearchTool } from "./anthropic";
 import { LIMITS, sharedVerdicts } from "./config";
-import { isHttpUrl } from "./links";
+import { isHttpUrl, stripTracking } from "./links";
 import { complete, describeError, generateText, Llm, research } from "./llm";
 import { providerOf } from "./models";
 import { TITLE_SYSTEM, withPrompts, type PromptSet } from "./prompts";
@@ -261,7 +261,7 @@ const VerdictSchema = z.object({
   sources: z
     .array(
       z.object({
-        url: z.string().transform((u) => u.trim()),
+        url: z.string().transform((u) => stripTracking(u.trim())),
         title: z.string().catch("").transform((t) => t.slice(0, 500)),
         quote: z.string().catch("").transform((t) => t.slice(0, 2000)),
         stance: z.enum(["supports", "contradicts", "context"]).catch("context"),
@@ -346,8 +346,9 @@ export async function verifyText(args: VerifyTextArgs): Promise<VerifiedText> {
       maxSearches,
       allowedDomains: args.allowedDomains,
     });
-    found.retrievedUrls.forEach((u) => retrievedUrls.add(u));
-    found.citedText.forEach((t, u) => citedText.set(u, t));
+    // Source URLs in the verdict have tracking stripped (see VerdictSchema), so match on that form.
+    found.retrievedUrls.forEach((u) => retrievedUrls.add(stripTracking(u)));
+    found.citedText.forEach((t, u) => citedText.set(stripTracking(u), t));
     const record = await complete(llm, {
       model,
       system: P.verdictRecordSystem,
@@ -381,10 +382,13 @@ export async function verifyText(args: VerifyTextArgs): Promise<VerifiedText> {
 
       for (const block of res.content) {
         if (block.type === "web_search_tool_result" && Array.isArray(block.content))
-          for (const r of block.content) retrievedUrls.add(r.url);
+          for (const r of block.content) retrievedUrls.add(stripTracking(r.url));
         if (block.type === "text")
           for (const c of block.citations ?? [])
-            if (c.type === "web_search_result_location") citedText.set(c.url, [...(citedText.get(c.url) ?? []), c.cited_text]);
+            if (c.type === "web_search_result_location") {
+              const url = stripTracking(c.url);
+              citedText.set(url, [...(citedText.get(url) ?? []), c.cited_text]);
+            }
         if (block.type === "tool_use" && block.name === "submit_verdict") verdict = parseVerdict(block.input);
       }
       if (verdict) break;
