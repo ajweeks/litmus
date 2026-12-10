@@ -96,6 +96,17 @@ CREATE TABLE IF NOT EXISTS sources (
 );
 CREATE INDEX IF NOT EXISTS sources_claim ON sources(claim_id);
 
+-- Bug reports and suggestions from the in-app form, kept whether or not they could be emailed.
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  message TEXT NOT NULL,
+  email TEXT,
+  user_agent TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reports_created ON reports(created_at);
+
 -- Undirected links between claims that concern the same proposition or topic.
 CREATE TABLE IF NOT EXISTS claim_links (
   a TEXT NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
@@ -697,4 +708,42 @@ export function getClaims(ids: string[], chatId: string): Claim[] {
   const rows = statement(`SELECT * FROM claims WHERE chat_id = ? AND id IN (${marks})`)
     .all(chatId, ...ids) as ClaimRow[];
   return hydrate(rows);
+}
+
+export type ReportKind = "bug" | "suggestion";
+
+export interface Report {
+  id: string;
+  kind: ReportKind;
+  message: string;
+  /** Where to reply, if the sender gave an address. */
+  email: string | null;
+  userAgent: string;
+  createdAt: number;
+}
+
+export function addReport(r: Omit<Report, "id" | "createdAt">): Report {
+  const report = { ...r, id: newId("rep"), createdAt: Date.now() };
+  statement("INSERT INTO reports (id, kind, message, email, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+    report.id,
+    report.kind,
+    report.message,
+    report.email,
+    report.userAgent,
+    report.createdAt,
+  );
+  return report;
+}
+
+/** The newest reports first. */
+export function listReports(limit = 50): Report[] {
+  const rows = statement("SELECT * FROM reports ORDER BY created_at DESC LIMIT ?").all(limit) as {
+    id: string;
+    kind: ReportKind;
+    message: string;
+    email: string | null;
+    user_agent: string;
+    created_at: number;
+  }[];
+  return rows.map((r) => ({ id: r.id, kind: r.kind, message: r.message, email: r.email, userAgent: r.user_agent, createdAt: r.created_at }));
 }

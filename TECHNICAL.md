@@ -9,7 +9,7 @@ npm install
 npm run dev                    # http://localhost:3000
 ```
 
-Open **Settings** and paste an API key. Nothing else is needed for local use. To change where the claims database lives, turn on bug-report emails or add a sign-in page, copy `.env.example` to `.env.local`.
+Open **Settings** and paste an API key. Nothing else is needed for local use. To change where the claims database lives, have feedback emailed to you or add a sign-in page, copy `.env.example` to `.env.local`.
 
 ```bash
 npm test                       # all tests, offline, no keys needed
@@ -117,7 +117,7 @@ A claim with `accurate` at or above the threshold (default 0.9, set in Settings)
 | `GET`, `POST /api/claims/:id?chat=<id>` | read a claim, or re-verify it (`{ model, minImportance, chat, messages }`) |
 | `POST /api/claims/:id/feedback` | `{ chatId, vote: "agree" \| "disagree" \| null, contribute? }` → the user's vote on the verdict; answers the claim |
 | `POST /api/login`, `/api/logout` | `{ password?, captcha? }` → session cookie, when sign-in is configured |
-| `POST /api/report` | `{ message, email? }` → emails a bug report (needs `REPORT_TO` and `SMTP_URL`) |
+| `POST /api/report` | `{ kind: "bug" \| "suggestion", message, email? }` → stores the report, and emails it if `REPORT_TO` and `SMTP_URL` are set |
 
 Requests are validated before anything is stored (`lib/api.ts`): unknown settings, malformed chats, bodies over 8 MB and messages over 100k characters get a 4xx. Limits are in `lib/config.ts` and can be raised with environment variables. Streams send a blank line after 25 s of silence so proxies don't drop slow checks.
 
@@ -129,7 +129,7 @@ So that one visitor, or a flood, can't take the server down for everyone (`lib/r
 |---|---|---|---|
 | Requests per network (pages and API, checked in `proxy.ts` before anything is read) | 120 a minute, in bursts of up to 120 | `FACTCHECK_RATE_PER_MINUTE` | 429 with `Retry-After` |
 | Chat streams and re-checks running at once, per network | 20 | `FACTCHECK_MAX_ACTIVE_PER_NETWORK` | 429 |
-| The same, across the server | 1000 | `FACTCHECK_MAX_ACTIVE` | 503 with `Retry-After` |
+| The same, across the server | 2000 | `FACTCHECK_MAX_ACTIVE` | 503 with `Retry-After` |
 | Source pages fetched at once for quote checks | 32 | `FACTCHECK_MAX_PAGE_FETCHES` | queued; skipped after 30 s |
 | PDFs parsed at once | 2 | | queued; skipped after 30 s |
 
@@ -150,7 +150,7 @@ It measures the app's own cost, not the network, TLS, the tunnel or the provider
 - **Outbound fetches are bounded.** The only request to an address a model chose is the quote check, through `lib/safeFetch.ts`: http(s) only, at most 3 MB, and no private or link-local addresses, on every redirect too. The address is checked when the socket connects, on the addresses it connects to (undici with its own DNS lookup), so a name that resolves publicly for a check and privately for the connection (DNS rebinding) gets nowhere.
 - **Errors don't leak internals.** Only messages written for the user reach the browser: a provider's own error, a check that couldn't reach a verdict, a bad request (`UserError` and its subclasses, `lib/errors.ts`). Anything else, such as a database error or a bug, is logged on the server and shown as a generic "something went wrong".
 - **The UI tolerates bad records.** Unknown statuses render as plain labels, and source links that aren't web URLs aren't clickable.
-- **Model output can't phone home.** A model that read a hostile page could write a markdown image whose URL carries the conversation to someone else's server. Images in answers render as links instead (`components/markdown.tsx`), and the Content-Security-Policy (`next.config.ts`) only loads images, scripts and fetches from this origin, besides the captcha and Settings' OpenRouter model list. Links in answers open in a new tab without a referrer.
+- **Model output can't phone home.** A model that read a hostile page could write a markdown image whose URL carries the conversation to someone else's server. Images in answers render as links instead (`components/markdown.tsx`), and the Content-Security-Policy (`next.config.ts`) only loads images, scripts and fetches from this origin, besides the captcha, Cloudflare Web Analytics and Settings' OpenRouter model list. Links in answers open in a new tab without a referrer.
 - **Browser hardening.** Every response carries a CSP, `X-Frame-Options: DENY` (no framing), `nosniff`, a referrer policy that never sends the path (the `?c=` chat id is a capability), HSTS and a restrictive `Permissions-Policy`. API writes that a browser marks as coming from another site (`Sec-Fetch-Site`) are refused in `proxy.ts`. The return paths after sign-in (`?next=`) and from the claims page (`?from=`) must be plain same-site paths: `isSameSitePath` in `lib/links.ts` refuses backslashes, whitespace and control characters, which browsers would otherwise turn into a link to another site.
 
 ## Testing
@@ -209,7 +209,7 @@ test/load.ts, scripts/loadtest.ts  simulated users at scale (npm run loadtest)
 - **Floods.** The app's own limits (Load limits, above) keep one process alive; they can't stop traffic spread over many addresses. Add a rate-limiting rule for the hostname in Cloudflare (Security → WAF), for example on `/api/` and `/login`, and load-test (`npm run loadtest`) before relying on a given number of users. Raise `FACTCHECK_MAX_ACTIVE` only if the machine has the memory for it.
 - **Sign-in.** Set `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` (a captcha) and/or `ACCESS_PASSWORD`, and every page redirects to `/login` until the visitor passes them, which earns a signed, HTTP-only session cookie (two days by default). `proxy.ts` redirects, and each API route checks the session again (`lib/access.ts`). 10 failed sign-ins lock an address out for 15 minutes. Unset, the app is open. `start.sh` requires the Turnstile keys; the password is optional.
 - **Bring your own key.** Keys pass through the server on each request, so users have to trust the host. The server never pays for anyone's usage.
-- **Bug reports.** Set `REPORT_TO` and `SMTP_URL` (optionally `REPORT_FROM`) to turn on the "Report a bug" form. One report per minute per sender, 30 an hour in total.
+- **Feedback.** The Feedback form's bug reports and suggestions are stored in the database; `npm run reports` lists the newest (`-- --limit 200` for more). Set `REPORT_TO` and `SMTP_URL` (optionally `REPORT_FROM`) to also get them by email. One report a minute per sender; 300 an hour are stored and 30 an hour emailed, in total.
 - **Shared database.** `lib/db.ts` is synchronous SQLite. For a hosted multi-user database, port that file to Postgres; nothing else touches storage.
 
 ## Using litmus as a library

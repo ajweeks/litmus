@@ -45,7 +45,7 @@ export const LIMITS = {
   /** Chat streams and re-checks running at once for one network. Needs TRUST_PROXY. */
   activePerNetwork: int("FACTCHECK_MAX_ACTIVE_PER_NETWORK", 20),
   /** Chat streams and re-checks running at once on the whole server; past this, new ones get a 503. */
-  activeTotal: int("FACTCHECK_MAX_ACTIVE", 1000),
+  activeTotal: int("FACTCHECK_MAX_ACTIVE", 2000),
   /** Source pages fetched at once for quote checks, across the server. Past this they queue. */
   pageFetches: int("FACTCHECK_MAX_PAGE_FETCHES", 32),
   /** PDFs parsed at once (parsing is CPU-heavy and runs on the main thread). */

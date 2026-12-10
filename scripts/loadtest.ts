@@ -45,7 +45,7 @@ if (values.child) {
 
   console.log(`Fake delays (ms): ${JSON.stringify(timing)}`);
   console.log(`Each user: arrives within ${values.ramp}s, asks, reads the answer and its checks, thinks ~${values.think}s, asks again; new turns for ${values.duration}s.`);
-  console.log(`Work cap: FACTCHECK_MAX_ACTIVE=${process.env.FACTCHECK_MAX_ACTIVE ?? "(default 1000)"}\n`);
+  console.log(`Work cap: FACTCHECK_MAX_ACTIVE=${process.env.FACTCHECK_MAX_ACTIVE ?? "(default 2000)"}\n`);
 
   const cols = ["users", "turns", "ok", "busy 503", "limit 429", "failed", "1st token p50/p95", "turn p50/p95", "delay p99/max", "streams", "RSS MB", "CPU", "verdict"];
   console.log(cols.join(" | "));

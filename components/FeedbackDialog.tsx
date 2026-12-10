@@ -4,6 +4,12 @@ import { useEffect, useState } from "react";
 import { signInIfExpired } from "@/lib/client";
 
 const MAX_CHARS = 2000;
+
+const KINDS = {
+  bug: { label: "A bug", prompt: "What happened?", placeholder: "What you did, what you expected, and what happened instead." },
+  suggestion: { label: "A suggestion", prompt: "What would you like?", placeholder: "What you'd change or add, and what it would help you do." },
+} as const;
+type Kind = keyof typeof KINDS;
 const COOLDOWN_MS = 60_000;
 const LAST_SENT = "factcheck.lastBugReport";
 
@@ -15,8 +21,9 @@ function lastSent(): number {
   }
 }
 
-/** A short form that emails a bug report to the maintainer (at most one a minute). */
-export function BugReportDialog({ onClose }: { onClose: () => void }) {
+/** A short form for a bug report or a suggestion, sent to the maintainer (at most one a minute). */
+export function FeedbackDialog({ onClose }: { onClose: () => void }) {
+  const [kind, setKind] = useState<Kind>("bug");
   const [message, setMessage] = useState("");
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
@@ -37,7 +44,7 @@ export function BugReportDialog({ onClose }: { onClose: () => void }) {
     const res = await fetch("/api/report", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message, email }),
+      body: JSON.stringify({ kind, message, email }),
     }).catch(() => null);
     if (await signInIfExpired(res)) return;
     if (res?.ok) {
@@ -50,7 +57,7 @@ export function BugReportDialog({ onClose }: { onClose: () => void }) {
       return;
     }
     setState("idle");
-    setError(res ? ((await res.json().catch(() => ({}))).error ?? "Couldn't send the report.") : "Couldn't reach the server.");
+    setError(res ? ((await res.json().catch(() => ({}))).error ?? "Couldn't send it.") : "Couldn't reach the server.");
   };
 
   return (
@@ -63,19 +70,28 @@ export function BugReportDialog({ onClose }: { onClose: () => void }) {
           if (message.trim() && !wait && state === "idle") send();
         }}
       >
-        <h2>Report a bug</h2>
+        <h2>Send feedback</h2>
         {state === "sent" ? (
-          <p className="muted">Thanks, your report was sent.</p>
+          <p className="muted">Thanks, it was sent.</p>
         ) : (
           <>
+            <fieldset className="field">
+              <span>This is</span>
+              {(Object.keys(KINDS) as Kind[]).map((k) => (
+                <label key={k} className="radio">
+                  <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />
+                  <span>{KINDS[k].label}</span>
+                </label>
+              ))}
+            </fieldset>
             <label className="field">
-              <span>What happened?</span>
+              <span>{KINDS[kind].prompt}</span>
               <textarea
                 value={message}
                 onChange={(e) => setMessage(e.target.value.slice(0, MAX_CHARS))}
                 maxLength={MAX_CHARS}
                 rows={7}
-                placeholder="What you did, what you expected, and what happened instead."
+                placeholder={KINDS[kind].placeholder}
                 autoFocus
               />
               <small className={message.length > MAX_CHARS * 0.9 ? "keys__warn" : ""}>
@@ -91,7 +107,7 @@ export function BugReportDialog({ onClose }: { onClose: () => void }) {
                 placeholder="If you'd like a reply"
                 maxLength={200}
               />
-              <small>The report includes your browser version. It never includes your chats or API keys.</small>
+              <small>It includes your browser version, never your chats or API keys.</small>
             </label>
             {error && <p className="keys__error small">{error}</p>}
           </>

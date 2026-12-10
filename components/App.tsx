@@ -33,7 +33,7 @@ import { MessageView } from "./MessageView";
 import { TurnRail } from "./TurnRail";
 import { UsageMeter, modelLabel } from "./UsageMeter";
 import { AboutDialog } from "./AboutDialog";
-import { BugReportDialog } from "./BugReportDialog";
+import { FeedbackDialog } from "./FeedbackDialog";
 import { MODELS, OPENROUTER_PREFIX, openRouterSlug, providerOf } from "@/lib/models";
 import { SettingsDialog, type SettingsPage } from "./SettingsDialog";
 import { Welcome, pickGreeting } from "./Welcome";
@@ -63,7 +63,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
   /** Settings is open, optionally on one of its pages or with the API key box picked out. */
   const [showSettings, setShowSettings] = useState<false | { page?: SettingsPage; highlightKeys?: boolean }>(false);
   const [showAbout, setShowAbout] = useState(false);
-  const [showBugReport, setShowBugReport] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   /** Desktop sidebar width and whether it's hidden; remembered in this browser. */
   const [side, setSide] = useState({ width: SIDEBAR_DEFAULT, collapsed: false });
@@ -686,8 +686,8 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
           <button className="link" onClick={() => setShowAbout(true)}>
             About
           </button>
-          <button className="link" onClick={() => setShowBugReport(true)}>
-            Report a bug
+          <button className="link" onClick={() => setShowFeedback(true)}>
+            Feedback
           </button>
           {signedIn && (
             <button className="link" onClick={signOut}>
@@ -872,7 +872,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
       </main>
 
       {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
-      {showBugReport && <BugReportDialog onClose={() => setShowBugReport(false)} />}
+      {showFeedback && <FeedbackDialog onClose={() => setShowFeedback(false)} />}
       {showSettings && (
         <SettingsDialog
           highlightKeys={showSettings.highlightKeys}

@@ -4,21 +4,24 @@ const isDev = process.env.NODE_ENV === "development";
 
 /** Turnstile's script and widget (the sign-in captcha, lib/access.ts). */
 const TURNSTILE = "https://challenges.cloudflare.com";
+/** Cloudflare Web Analytics, which the tunnel's zone injects into pages: its script and where it reports. */
+const ANALYTICS_SCRIPT = "https://static.cloudflareinsights.com";
+const ANALYTICS_REPORT = "https://cloudflareinsights.com";
 
 /**
  * What pages may load. Model output is rendered as markdown, and a model that read a hostile page
  * can be steered into writing an image whose URL carries the conversation to another server, so
  * images are same-origin only (MessageView shows other images as links). Scripts and fetches stay
- * on this origin too, except the captcha and the OpenRouter model list in Settings. React needs
- * inline scripts and styles; dev mode also needs eval.
+ * on this origin too, except the captcha, Cloudflare's analytics and the OpenRouter model list in
+ * Settings. React needs inline scripts and styles; dev mode also needs eval.
  */
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' ${TURNSTILE}${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline' ${TURNSTILE} ${ANALYTICS_SCRIPT}${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  `connect-src 'self' https://openrouter.ai${isDev ? " ws: wss:" : ""}`,
+  `connect-src 'self' https://openrouter.ai ${ANALYTICS_REPORT}${isDev ? " ws: wss:" : ""}`,
   `frame-src ${TURNSTILE}`,
   "object-src 'none'",
   "base-uri 'self'",
