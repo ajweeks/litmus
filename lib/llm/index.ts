@@ -1,6 +1,7 @@
 // Routes each call to the provider that serves the model, with the key the browser sent for it.
 
 import Anthropic from "@anthropic-ai/sdk";
+import { publicMessage, UserError } from "../errors";
 import { providerOf } from "../models";
 import type { ApiKeys, Provider } from "../providers";
 import { PROVIDER_IDS, PROVIDERS } from "../providers";
@@ -17,7 +18,7 @@ import type { CompleteArgs, CompleteResult, KeyStatus, ReplyArgs, ReplyResult, R
 
 export type * from "./types";
 
-export class MissingKeyError extends Error {}
+export class MissingKeyError extends UserError {}
 
 /** Statuses that mean the key itself didn't work: rejected, no permission, or no credit. */
 const KEY_STATUSES = [401, 402, 403];
@@ -213,11 +214,14 @@ function researchUntracked(llm: Llm, a: Omit<ResearchArgs, "key">): Promise<Rese
     case "zai":
       return researchCompat(provider, args);
     default:
-      throw new Error(`${provider} has no web search, so it can't check claims.`);
+      throw new UserError(`${provider} has no web search, so it can't check claims.`);
   }
 }
 
-/** A message for the user, in the same terms whichever provider failed. */
+/**
+ * A message for the user, in the same terms whichever provider failed. An unexpected error (not
+ * a provider's, nor one written for the user) is logged and described only generically.
+ */
 export function describeError(err: unknown): string {
   if (err instanceof StoppedError || err instanceof Anthropic.APIUserAbortError) return "Stopped.";
   if (err instanceof Anthropic.APIConnectionTimeoutError) return "Anthropic timed out. Try again.";
@@ -225,7 +229,5 @@ export function describeError(err: unknown): string {
     return "Couldn't reach Anthropic. Check your connection, or try again shortly.";
   if (err instanceof Anthropic.APIError)
     return statusMessage("Anthropic", err.status ?? 0, err.error ? JSON.stringify(err.error) : err.message);
-  if (err instanceof ProviderError || err instanceof MissingKeyError) return err.message;
-  if (err instanceof Error) return err.name === "AbortError" ? "The request was cancelled." : err.message;
-  return String(err);
+  return publicMessage(err);
 }

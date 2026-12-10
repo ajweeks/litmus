@@ -2,9 +2,15 @@
 // provider), so this is the one place the server makes a request to an address it didn't choose.
 // It only speaks http(s) to public addresses, follows redirects one hop at a time with the same
 // check, and reads at most a fixed number of bytes.
+//
+// The address is checked when the socket connects, on the very addresses it connects to. Checking
+// a name before the request isn't enough: a hostile DNS server can answer with a public address
+// for the check and a private one for the connection (DNS rebinding).
 
-import { isIP } from "node:net";
+import type { LookupAddress, LookupOptions } from "node:dns";
 import dns from "node:dns/promises";
+import { isIP, type LookupFunction } from "node:net";
+import { Agent, fetch as undiciFetch } from "undici";
 import { LIMITS } from "./config";
 
 const MAX_REDIRECTS = 5;
@@ -75,20 +81,46 @@ export function urlProblem(url: URL): string | null {
   return null;
 }
 
-/** Resolve the host and refuse if any of its addresses is private. */
-async function checkUrl(url: URL): Promise<void> {
-  const problem = urlProblem(url);
-  if (problem) throw new Error(`Refusing to fetch ${url.hostname}: ${problem}.`);
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  if (isIP(host)) return;
-  let addresses: string[];
+/**
+ * `host`'s addresses of the requested family (0 for any), or the reason not to connect: a host
+ * with any private address is refused outright, as its public ones may only be a decoy.
+ */
+export async function publicAddresses(host: string, family: LookupOptions["family"] = 0): Promise<LookupAddress[]> {
+  let found: string[];
   try {
-    addresses = await resolver.lookup(host);
+    found = await resolver.lookup(host);
   } catch {
     throw new Error(`Couldn't resolve ${host}.`);
   }
-  if (!addresses.length || addresses.some(isPrivateAddress)) throw new Error(`Refusing to fetch ${host}: resolves to a private address.`);
+  if (found.some(isPrivateAddress)) throw new Error(`Refusing to fetch ${host}: resolves to a private address.`);
+  const want = family === "IPv4" ? 4 : family === "IPv6" ? 6 : family;
+  const addresses = found.map((address) => ({ address, family: isIP(address) })).filter((a) => !want || a.family === want);
+  if (!addresses.length) throw new Error(`Couldn't resolve ${host}.`);
+  return addresses;
 }
+
+/** DNS for the socket itself, so it can only connect to addresses publicAddresses allowed. */
+export const publicOnlyLookup: LookupFunction = (hostname, options, callback) => {
+  publicAddresses(hostname, options.family).then(
+    (addresses) => (options.all ? callback(null, addresses) : callback(null, addresses[0].address, addresses[0].family)),
+    (err: Error) => callback(err, ""),
+  );
+};
+
+const publicOnly = new Agent({ connect: { lookup: publicOnlyLookup } });
+
+/** The HTTP client: swappable so offline tests can serve pages without the network. */
+export const transport = {
+  fetch: async (url: URL, init: { headers?: Record<string, string>; redirect: "manual"; signal: AbortSignal }): Promise<Response> => {
+    try {
+      const res = await undiciFetch(url, { ...init, dispatcher: publicOnly });
+      return res as unknown as Response;
+    } catch (err) {
+      // undici reports every connection failure as "fetch failed"; the cause says why.
+      throw (err as Error).cause instanceof Error ? (err as Error).cause : err;
+    }
+  },
+};
 
 export interface SafeFetchResult {
   status: number;
@@ -115,8 +147,9 @@ async function safeGet(input: string, opts: FetchOpts): Promise<{ res: Response;
   const signal = AbortSignal.timeout(opts.timeoutMs ?? 8000);
   let url = new URL(input);
   for (let hop = 0; ; hop++) {
-    await checkUrl(url);
-    const res = await fetch(url, { headers: opts.headers, redirect: "manual", signal });
+    const problem = urlProblem(url);
+    if (problem) throw new Error(`Refusing to fetch ${url.hostname}: ${problem}.`);
+    const res = await transport.fetch(url, { headers: opts.headers, redirect: "manual", signal });
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get("location");
       await res.body?.cancel().catch(() => {});

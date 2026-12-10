@@ -1,8 +1,50 @@
 import type { NextConfig } from "next";
 
+const isDev = process.env.NODE_ENV === "development";
+
+/** Turnstile's script and widget (the sign-in captcha, lib/access.ts). */
+const TURNSTILE = "https://challenges.cloudflare.com";
+
+/**
+ * What pages may load. Model output is rendered as markdown, and a model that read a hostile page
+ * can be steered into writing an image whose URL carries the conversation to another server, so
+ * images are same-origin only (MessageView shows other images as links). Scripts and fetches stay
+ * on this origin too, except the captcha and the OpenRouter model list in Settings. React needs
+ * inline scripts and styles; dev mode also needs eval.
+ */
+const csp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline' ${TURNSTILE}${isDev ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  `connect-src 'self' https://openrouter.ai${isDev ? " ws: wss:" : ""}`,
+  `frame-src ${TURNSTILE}`,
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+const securityHeaders = [
+  { key: "Content-Security-Policy", value: csp },
+  // The chat id in `?c=` is what grants access to a chat's claims: never send the path to other sites.
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+  // Ignored over plain http (local use); behind the tunnel the site is https only.
+  { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+];
+
 const nextConfig: NextConfig = {
-  // Native module; keep it out of the server bundle.
-  serverExternalPackages: ["better-sqlite3"],
+  // Node-only: better-sqlite3 is a native module, and undici is the client lib/safeFetch.ts pins.
+  serverExternalPackages: ["better-sqlite3", "undici"],
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders }];
+  },
 };
 
 export default nextConfig;

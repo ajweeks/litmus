@@ -40,4 +40,16 @@ export const LIMITS = {
   pdfBytes: 20_000_000,
   /** Largest provider stream buffered while waiting for an event boundary. */
   sseBufferBytes: 4 * 1024 * 1024,
+  /** Requests a minute from one network (an address, or an IPv6 /64), in bursts of up to as many. Needs TRUST_PROXY. */
+  requestsPerMinute: int("FACTCHECK_RATE_PER_MINUTE", 120),
+  /** Chat streams and re-checks running at once for one network. Needs TRUST_PROXY. */
+  activePerNetwork: int("FACTCHECK_MAX_ACTIVE_PER_NETWORK", 20),
+  /** Chat streams and re-checks running at once on the whole server; past this, new ones get a 503. */
+  activeTotal: int("FACTCHECK_MAX_ACTIVE", 1000),
+  /** Source pages fetched at once for quote checks, across the server. Past this they queue. */
+  pageFetches: int("FACTCHECK_MAX_PAGE_FETCHES", 32),
+  /** PDFs parsed at once (parsing is CPU-heavy and runs on the main thread). */
+  pdfParses: 2,
+  /** Characters of page text kept in the quote-check cache, across all pages. */
+  pageCacheChars: 20_000_000,
 };

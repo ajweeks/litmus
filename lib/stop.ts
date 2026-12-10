@@ -5,6 +5,7 @@
 // POST /api/stop aborts every request working on the chats it names.
 
 import type { AsyncLocalStorage } from "node:async_hooks";
+import { UserError } from "./errors";
 
 // Loaded at runtime rather than imported: this module is reachable from browser code (Settings reads
 // lib/triage.ts's model list), and bundlers can't resolve node: imports there. In the browser the
@@ -61,7 +62,7 @@ export function withStopSignal(init: RequestInit): RequestInit {
   return { ...init, signal: init.signal ? AbortSignal.any([init.signal, stop]) : stop };
 }
 
-export class StoppedError extends Error {
+export class StoppedError extends UserError {
   constructor() {
     super("Stopped.");
     this.name = "StoppedError";

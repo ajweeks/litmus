@@ -84,8 +84,6 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id, created_at);
 
 ${claimsTable("claims")}
-CREATE INDEX IF NOT EXISTS claims_chat ON claims(chat_id, created_at);
-CREATE INDEX IF NOT EXISTS claims_status ON claims(status);
 
 CREATE TABLE IF NOT EXISTS sources (
   id TEXT PRIMARY KEY,
@@ -104,7 +102,37 @@ CREATE TABLE IF NOT EXISTS claim_links (
   b TEXT NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
   PRIMARY KEY (a, b)
 );
+CREATE INDEX IF NOT EXISTS claim_links_b ON claim_links(b);
 `;
+
+/**
+ * The claims table only grows, so every lookup on it needs an index: by chat, by answer (the
+ * summary and re-checks), and newest verdicts first (duplicate detection with shared verdicts).
+ * Created after migrations, which may rebuild the table.
+ */
+const CLAIM_INDEXES = `
+CREATE INDEX IF NOT EXISTS claims_chat ON claims(chat_id, created_at);
+CREATE INDEX IF NOT EXISTS claims_message ON claims(message_id);
+CREATE INDEX IF NOT EXISTS claims_status ON claims(status);
+CREATE INDEX IF NOT EXISTS claims_verified ON claims(verified_at);
+`;
+
+/** Statements by SQL text, prepared once: preparing costs more than running most of these. */
+const statements = new Map<string, Database.Statement>();
+
+function statement(sql: string): Database.Statement {
+  let s = statements.get(sql);
+  if (!s) {
+    s = getDb().prepare(sql);
+    // Queries with a variable number of ids (`IN (?, ?, …)`) vary; keep the cache bounded.
+    if (statements.size >= 500) statements.delete(statements.keys().next().value!);
+    statements.set(sql, s);
+  }
+  return s;
+}
+
+/** A chat is only held while a request runs; one older than this was left by a crash or restart. */
+const ORPHANED_CHAT_MS = 24 * 3_600_000;
 
 let db: Database.Database | null = null;
 
@@ -114,9 +142,18 @@ function getDb(): Database.Database {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   db = new Database(file);
   db.pragma("journal_mode = WAL");
+  // Safe with WAL (a power cut can lose the last commits, never corrupt the file) and much faster
+  // than FULL: every claim and verdict is its own small write.
+  db.pragma("synchronous = NORMAL");
+  // Another process (an eval, a backup) holding the write lock briefly shouldn't fail requests.
+  db.pragma("busy_timeout = 5000");
   db.pragma("foreign_keys = ON");
   db.exec(SCHEMA);
   migrate(db);
+  db.exec(CLAIM_INDEXES);
+  // Chats are deleted when their last request ends; a crash skips that, so the prompts and replies
+  // would stay on disk. Claims aren't tied to chats and are kept.
+  db.prepare("DELETE FROM chats WHERE updated_at < ?").run(Date.now() - ORPHANED_CHAT_MS);
   return db;
 }
 
@@ -153,8 +190,6 @@ function migrate(d: Database.Database) {
       d.exec(`INSERT INTO claims_new (${cols}) SELECT ${cols} FROM claims`);
       d.exec("DROP TABLE claims");
       d.exec("ALTER TABLE claims_new RENAME TO claims");
-      d.exec("CREATE INDEX IF NOT EXISTS claims_chat ON claims(chat_id, created_at)");
-      d.exec("CREATE INDEX IF NOT EXISTS claims_status ON claims(status)");
     })();
     d.pragma("foreign_keys = ON");
   }
@@ -228,75 +263,70 @@ const toMessage = (r: MessageRow): ChatMessage => ({
 export function createChat(title: string): ChatSummary {
   const now = Date.now();
   const chat = { id: newId("chat"), title, createdAt: now, updatedAt: now };
-  getDb()
-    .prepare("INSERT INTO chats (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)")
+  statement("INSERT INTO chats (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)")
     .run(chat.id, chat.title, now, now);
   return chat;
 }
 
 export function deleteChat(id: string) {
-  getDb().prepare("DELETE FROM chats WHERE id = ?").run(id);
+  statement("DELETE FROM chats WHERE id = ?").run(id);
 }
 
 export function addMessage(m: Omit<ChatMessage, "id" | "createdAt" | "checkSummary">): ChatMessage {
   // Strictly increasing timestamps keep message order stable even within one millisecond.
-  const last = getDb()
-    .prepare("SELECT MAX(created_at) AS t FROM messages WHERE chat_id = ?")
+  const last = statement("SELECT MAX(created_at) AS t FROM messages WHERE chat_id = ?")
     .get(m.chatId) as { t: number | null };
   const createdAt = Math.max(Date.now(), (last.t ?? 0) + 1);
   const msg: ChatMessage = { ...m, id: newId("msg"), checkSummary: null, createdAt };
-  getDb()
-    .prepare(
+  statement(
       "INSERT INTO messages (id, chat_id, role, content, kind, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .run(msg.id, msg.chatId, msg.role, msg.content, msg.kind, msg.model, msg.createdAt);
-  getDb().prepare("UPDATE chats SET updated_at = ? WHERE id = ?").run(createdAt, m.chatId);
+  statement("UPDATE chats SET updated_at = ? WHERE id = ?").run(createdAt, m.chatId);
   return msg;
 }
 
 export function updateMessageContent(id: string, content: string) {
-  getDb().prepare("UPDATE messages SET content = ? WHERE id = ?").run(content, id);
+  statement("UPDATE messages SET content = ? WHERE id = ?").run(content, id);
 }
 
 export function setMessageModel(id: string, model: string) {
-  getDb().prepare("UPDATE messages SET model = ? WHERE id = ?").run(model, id);
+  statement("UPDATE messages SET model = ? WHERE id = ?").run(model, id);
 }
 
 export function setThinking(id: string, thinking: string, ms: number | null) {
-  getDb().prepare("UPDATE messages SET thinking = ?, thinking_ms = ? WHERE id = ?").run(thinking, ms, id);
+  statement("UPDATE messages SET thinking = ?, thinking_ms = ? WHERE id = ?").run(thinking, ms, id);
 }
 
 export function setActivity(id: string, activity: ToolActivity[]) {
-  getDb().prepare("UPDATE messages SET activity = ? WHERE id = ?").run(JSON.stringify(activity), id);
+  statement("UPDATE messages SET activity = ? WHERE id = ?").run(JSON.stringify(activity), id);
 }
 
 export function setMessageUsage(id: string, tokens: number, costUsd: number) {
-  getDb().prepare("UPDATE messages SET tokens = ?, cost_usd = ? WHERE id = ?").run(tokens, costUsd, id);
+  statement("UPDATE messages SET tokens = ?, cost_usd = ? WHERE id = ?").run(tokens, costUsd, id);
 }
 
 export function addCheckUsage(id: string, tokens: number, costUsd: number) {
-  getDb()
-    .prepare("UPDATE messages SET check_tokens = check_tokens + ?, check_cost_usd = check_cost_usd + ? WHERE id = ?")
+  statement("UPDATE messages SET check_tokens = check_tokens + ?, check_cost_usd = check_cost_usd + ? WHERE id = ?")
     .run(tokens, costUsd, id);
 }
 
 export function setCheckSummary(id: string, summary: string | null) {
-  getDb().prepare("UPDATE messages SET check_summary = ? WHERE id = ?").run(summary, id);
+  statement("UPDATE messages SET check_summary = ? WHERE id = ?").run(summary, id);
 }
 
 export function deleteMessage(id: string) {
-  getDb().prepare("DELETE FROM messages WHERE id = ?").run(id);
+  statement("DELETE FROM messages WHERE id = ?").run(id);
 }
 
 export function getMessages(chatId: string): ChatMessage[] {
-  const rows = getDb()
-    .prepare("SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at")
+  const rows = statement("SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at")
     .all(chatId) as MessageRow[];
   return rows.map(toMessage);
 }
 
 export function getMessage(id: string): ChatMessage | null {
-  const row = getDb().prepare("SELECT * FROM messages WHERE id = ?").get(id) as MessageRow | undefined;
+  const row = statement("SELECT * FROM messages WHERE id = ?").get(id) as MessageRow | undefined;
   return row ? toMessage(row) : null;
 }
 
@@ -357,13 +387,13 @@ type SourceRow = {
 
 function hydrate(rows: ClaimRow[]): Claim[] {
   if (rows.length === 0) return [];
-  const d = getDb();
   const ids = rows.map((r) => r.id);
   const marks = ids.map(() => "?").join(",");
-  const sources = d.prepare(`SELECT * FROM sources WHERE claim_id IN (${marks})`).all(...ids) as SourceRow[];
-  const links = d
-    .prepare(`SELECT a, b FROM claim_links WHERE a IN (${marks}) OR b IN (${marks})`)
-    .all(...ids, ...ids) as { a: string; b: string }[];
+  const sources = statement(`SELECT * FROM sources WHERE claim_id IN (${marks})`).all(...ids) as SourceRow[];
+  const links = statement(`SELECT a, b FROM claim_links WHERE a IN (${marks}) OR b IN (${marks})`).all(...ids, ...ids) as {
+    a: string;
+    b: string;
+  }[];
 
   return rows.map((r) => ({
     id: r.id,
@@ -459,14 +489,13 @@ export function listClaims(filter: ClaimFilter = {}): Claim[] {
   }
   const sql = `SELECT * FROM claims ${where.length ? "WHERE " + where.join(" AND ") : ""}
     ORDER BY created_at ${filter.chatId ? "ASC" : "DESC"} LIMIT ?`;
-  const rows = getDb()
-    .prepare(sql)
+  const rows = statement(sql)
     .all(...args, Math.min(filter.limit ?? 1000, 5000)) as ClaimRow[];
   return hydrate(rows);
 }
 
 export function getClaim(id: string): Claim | null {
-  const row = getDb().prepare("SELECT * FROM claims WHERE id = ?").get(id) as ClaimRow | undefined;
+  const row = statement("SELECT * FROM claims WHERE id = ?").get(id) as ClaimRow | undefined;
   return row ? hydrate([row])[0] : null;
 }
 
@@ -477,8 +506,7 @@ export function getClaim(id: string): Claim | null {
 export function recentVerifiedClaims(limit = 40): Pick<Claim, "id" | "claim" | "status">[] {
   if (!sharedVerdicts()) return [];
   const marks = FINAL_STATUSES.map(() => "?").join(",");
-  return getDb()
-    .prepare(
+  return statement(
       `SELECT id, claim, status FROM claims WHERE status IN (${marks}) AND superseded_by IS NULL AND reused_from IS NULL
        ORDER BY verified_at DESC LIMIT ?`,
     )
@@ -497,8 +525,7 @@ export type NewClaim = Pick<
 
 export function insertClaim(c: NewClaim): Claim {
   const id = newId("clm");
-  getDb()
-    .prepare(
+  statement(
       `INSERT INTO claims (id, chat_id, message_id, quote, start_offset, end_offset, claim, category, strictness,
         status, duplicate_of, extractor_model, answer_model, contributed, contributor, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
@@ -524,7 +551,7 @@ export function insertClaim(c: NewClaim): Claim {
 }
 
 export function setClaimStatus(id: string, status: ClaimStatus, error: string | null = null) {
-  getDb().prepare("UPDATE claims SET status = ?, error = ? WHERE id = ?").run(status, error, id);
+  statement("UPDATE claims SET status = ?, error = ? WHERE id = ?").run(status, error, id);
 }
 
 export function saveVerdict(
@@ -548,7 +575,7 @@ export function saveVerdict(
 ) {
   const d = getDb();
   d.transaction(() => {
-    d.prepare(
+    statement(
       `UPDATE claims SET status = ?, confidence = ?, summary = ?, correction = ?, importance = ?, volatility = ?,
         expires_at = ?, verifier_model = ?,
         input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, search_count = search_count + ?,
@@ -572,8 +599,8 @@ export function saveVerdict(
       Date.now(),
       id,
     );
-    d.prepare("DELETE FROM sources WHERE claim_id = ?").run(id);
-    const ins = d.prepare(
+    statement("DELETE FROM sources WHERE claim_id = ?").run(id);
+    const ins = statement(
       "INSERT INTO sources (id, claim_id, url, title, quote, stance, retrieved) VALUES (?, ?, ?, ?, ?, ?, ?)",
     );
     for (const s of v.sources) ins.run(newId("src"), id, s.url, s.title, s.quote, s.stance, s.retrieved ? 1 : 0);
@@ -582,8 +609,7 @@ export function saveVerdict(
 
 /** Add usage that isn't tied to a verdict (e.g. this claim's share of an extraction call). */
 export function addClaimUsage(id: string, inputTokens: number, outputTokens: number, costUsd: number) {
-  getDb()
-    .prepare(
+  statement(
       "UPDATE claims SET input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cost_usd = cost_usd + ? WHERE id = ?",
     )
     .run(inputTokens, outputTokens, costUsd, id);
@@ -593,8 +619,7 @@ export function setTriage(
   id: string,
   t: { confidence: number; inaccurate: number | null; unsure: number | null; model: string; audit: boolean; skip: boolean },
 ) {
-  getDb()
-    .prepare(
+  statement(
       `UPDATE claims SET triage_confidence = ?, triage_inaccurate = ?, triage_unsure = ?, triage_model = ?, triage_audit = ?,
         status = CASE WHEN ? THEN 'skipped' ELSE status END WHERE id = ?`,
     )
@@ -607,8 +632,7 @@ export function setTriage(
  * `contributor` is set when the user has opted in to the public stats (lib/contribute.ts).
  */
 export function setFeedback(id: string, vote: Feedback | null, contributor: string | null) {
-  getDb()
-    .prepare("UPDATE claims SET feedback = ?, feedback_at = ?, feedback_contributor = ? WHERE id = ?")
+  statement("UPDATE claims SET feedback = ?, feedback_at = ?, feedback_contributor = ? WHERE id = ?")
     .run(vote, vote ? Date.now() : null, vote ? contributor : null, id);
 }
 
@@ -617,18 +641,18 @@ export function setFeedback(id: string, vote: Feedback | null, contributor: stri
  * model answered than the one asked for (claims are extracted before the reply finishes).
  */
 export function setAnswerModel(chatId: string, messageId: string, model: string) {
-  getDb().prepare("UPDATE claims SET answer_model = ? WHERE chat_id = ? AND message_id = ?").run(model, chatId, messageId);
+  statement("UPDATE claims SET answer_model = ? WHERE chat_id = ? AND message_id = ?").run(model, chatId, messageId);
 }
 
 /** Mark an older verdict as replaced by a newer verification of the same proposition. */
 export function supersede(oldId: string, newId: string) {
-  getDb().prepare("UPDATE claims SET superseded_by = ? WHERE id = ? AND id != ?").run(newId, oldId, newId);
+  statement("UPDATE claims SET superseded_by = ? WHERE id = ? AND id != ?").run(newId, oldId, newId);
 }
 
 export function linkClaims(a: string, b: string) {
   if (a === b) return;
   const [x, y] = a < b ? [a, b] : [b, a];
-  getDb().prepare("INSERT OR IGNORE INTO claim_links (a, b) VALUES (?, ?)").run(x, y);
+  statement("INSERT OR IGNORE INTO claim_links (a, b) VALUES (?, ?)").run(x, y);
 }
 
 /** Notable problem claims in a chat that have finished verifying but haven't been shown to the main model yet. */
@@ -637,7 +661,7 @@ export function unsentCorrections(chatId: string, minImportance: Importance): Cl
 }
 
 export function markFedBack(claimIds: string[], messageId: string) {
-  const stmt = getDb().prepare("UPDATE claims SET fed_back_in = ? WHERE id = ?");
+  const stmt = statement("UPDATE claims SET fed_back_in = ? WHERE id = ?");
   getDb().transaction(() => claimIds.forEach((id) => stmt.run(messageId, id)))();
 }
 
@@ -651,11 +675,11 @@ export function importChat(
 ) {
   const d = getDb();
   d.transaction(() => {
-    d.prepare(
+    statement(
       `INSERT INTO chats (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at`,
     ).run(chat.id, chat.title, chat.createdAt, chat.updatedAt);
-    const put = d.prepare(
+    const put = statement(
       `INSERT INTO messages (id, chat_id, role, content, kind, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET content = excluded.content WHERE messages.chat_id = excluded.chat_id`,
     );
@@ -670,8 +694,7 @@ export function importChat(
 export function getClaims(ids: string[], chatId: string): Claim[] {
   if (!ids.length) return [];
   const marks = ids.map(() => "?").join(",");
-  const rows = getDb()
-    .prepare(`SELECT * FROM claims WHERE chat_id = ? AND id IN (${marks})`)
+  const rows = statement(`SELECT * FROM claims WHERE chat_id = ? AND id IN (${marks})`)
     .all(chatId, ...ids) as ClaimRow[];
   return hydrate(rows);
 }

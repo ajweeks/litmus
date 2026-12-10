@@ -3,6 +3,7 @@
 // the verifier. The three differ in a few options, set per provider below.
 
 import { priceOf } from "../models";
+import { UserError } from "../errors";
 import { providerFetch, readSse } from "../sse";
 import type { ToolActivity } from "../types";
 import type { CompleteArgs, CompleteResult, ReplyArgs, ReplyResult, ResearchArgs, ResearchResult, Usage } from "./types";
@@ -189,9 +190,9 @@ export async function streamResponsesReply(provider: ResponsesProvider, a: Reply
         usage = toUsage(provider, a.model, e.response?.usage, searches);
         break;
       case "response.failed":
-        throw new Error(`${CONFIG[provider].label}: ${e.response?.error?.message ?? "the response failed"}`);
+        throw new UserError(`${CONFIG[provider].label}: ${e.response?.error?.message ?? "the response failed"}`);
       case "error":
-        throw new Error(`${CONFIG[provider].label}: ${e.message ?? "stream error"}`);
+        throw new UserError(`${CONFIG[provider].label}: ${e.message ?? "stream error"}`);
     }
   }
   a.onUsage?.(usage);

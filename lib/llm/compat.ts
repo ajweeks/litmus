@@ -5,6 +5,7 @@
 // key, so it gets them as ordinary function tools that this module runs between turns.
 
 import { priceOf } from "../models";
+import { UserError } from "../errors";
 import { providerFetch, readSse } from "../sse";
 import type { ToolActivity } from "../types";
 import type { CompleteArgs, CompleteResult, ReplyArgs, ReplyResult, ResearchArgs, ResearchResult, Usage } from "./types";
@@ -303,5 +304,5 @@ export async function researchCompat(provider: "deepseek" | "zai", a: ResearchAr
       usage = addUsage(usage, { ...NO_USAGE, searches: r.activity.kind === "search" ? 1 : 0, costUsd: r.costUsd });
     });
   }
-  throw new Error(`${LABEL[provider]} kept searching without answering.`);
+  throw new UserError(`${LABEL[provider]} kept searching without answering.`);
 }

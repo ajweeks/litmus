@@ -13,6 +13,7 @@ import { POST as check } from "../app/api/check/route";
 import { reusableVerdict, verifyClaim } from "../lib/factcheck";
 import { Llm } from "../lib/llm";
 import { resolver } from "../lib/safeFetch";
+import { runningWork } from "../lib/rateLimit";
 
 const chatId = newId("chat");
 const messageId = newId("msg");
@@ -66,6 +67,7 @@ describe("POST /api/check (offline)", () => {
     assert.equal(res.status, 200);
     const events = await readEvents(res);
     assert.equal(ofType(events, "error").length, 0, JSON.stringify(ofType(events, "error")));
+    assert.equal(runningWork(), 0, "the stream gave its work slot back");
 
     const claims = db.listClaims({ chatId, messageId });
     assert.equal(claims.length, 2, "the known quote was not extracted twice");

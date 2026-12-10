@@ -2,9 +2,10 @@
 // each provider's error format into one readable message.
 
 import { LIMITS } from "./config";
+import { UserError } from "./errors";
 import { stopped, StoppedError, withStopSignal } from "./stop";
 
-export class ProviderError extends Error {
+export class ProviderError extends UserError {
   constructor(
     message: string,
     readonly status: number,

@@ -14,6 +14,7 @@ Open **Settings** and paste an API key. Nothing else is needed for local use. To
 ```bash
 npm test                       # all tests, offline, no keys needed
 npm run typecheck
+npm run loadtest               # how many users at once one process serves (see Load testing)
 npm run build && npm start     # production
 ./start.sh                     # production behind a Cloudflare Tunnel, with sign-in (see the script's header)
 ```
@@ -98,7 +99,7 @@ A claim with `accurate` at or above the threshold (default 0.9, set in Settings)
 
 ## Data
 
-**Chats live only in the browser** (IndexedDB, `lib/chatStore.ts`). The browser sends the chat with each request, and the server holds it in SQLite only for the length of that request (`lib/session.ts`), so it keeps no prompts or replies.
+**Chats live only in the browser** (IndexedDB, `lib/chatStore.ts`). The browser sends the chat with each request, and the server holds it in SQLite only for the length of that request (`lib/session.ts`), so it keeps no prompts or replies. Chats left behind by a crash are deleted the next time the database is opened.
 
 **The server keeps the claims cache**: SQLite at `data/factcheck.db` (override with `FACTCHECK_DB_PATH`), tables `claims`, `sources` and `claim_links`. Each claim records where it came from, the exact quote and its position in the message, the verdict and sources, links to related and reused claims, tokens and estimated cost, and which models checked it (`Claim` in `lib/types.ts`).
 
@@ -120,12 +121,37 @@ A claim with `accurate` at or above the threshold (default 0.9, set in Settings)
 
 Requests are validated before anything is stored (`lib/api.ts`): unknown settings, malformed chats, bodies over 8 MB and messages over 100k characters get a 4xx. Limits are in `lib/config.ts` and can be raised with environment variables. Streams send a blank line after 25 s of silence so proxies don't drop slow checks.
 
+### Load limits
+
+So that one visitor, or a flood, can't take the server down for everyone (`lib/rateLimit.ts`, defaults in `lib/config.ts`):
+
+| | Default | Variable | Answer when exceeded |
+|---|---|---|---|
+| Requests per network (pages and API, checked in `proxy.ts` before anything is read) | 120 a minute, in bursts of up to 120 | `FACTCHECK_RATE_PER_MINUTE` | 429 with `Retry-After` |
+| Chat streams and re-checks running at once, per network | 20 | `FACTCHECK_MAX_ACTIVE_PER_NETWORK` | 429 |
+| The same, across the server | 1000 | `FACTCHECK_MAX_ACTIVE` | 503 with `Retry-After` |
+| Source pages fetched at once for quote checks | 32 | `FACTCHECK_MAX_PAGE_FETCHES` | queued; skipped after 30 s |
+| PDFs parsed at once | 2 | | queued; skipped after 30 s |
+
+A network is the visitor's address, or its /64 for IPv6, so rotating through one connection's IPv6 addresses doesn't help. Per-network limits need `TRUST_PROXY=1` (an address to count against); without it they're skipped, and only the server-wide caps apply. A quote check skipped for load leaves the quote unverified, as for a page that couldn't be read. Everything is counted in memory, in the one Node process.
+
+These protect the process, not the network in front of it: traffic from many addresses at once has to be stopped at the edge (see Deploying).
+
+### Load testing
+
+`npm run loadtest` measures how many users at once one process can serve. It runs N simulated users against the real request path (`proxy.ts`, then `POST /api/chat` with its checks) at several values of N, each in a fresh process, with fakes for the model and the source pages that answer after realistic delays (`test/load.ts`). Each user arrives, asks, reads the answer and its checks, thinks, and asks again. It prints, per N: turns answered or refused, time to the first token and to the last check, event-loop delay (how long any request waits for the server), peak memory and CPU. Options are in `scripts/loadtest.ts`; the limits come from the environment as in production.
+
+It measures the app's own cost, not the network, TLS, the tunnel or the providers' rate limits, and every claim's quote is checked against a 300 KB page, which is more work than most real checks. `test/load.test.ts` runs a small version with every `npm test`.
+
 ### What the server trusts
 
 - **The chat id is the capability.** The browser mints it (64 random bits). Every route that reads or changes a claim checks that it belongs to the chat in the request, so a claim id alone (which can leak through other claims' links) isn't enough. There's no route that lists claims.
 - **Model output is data.** Verdicts from every provider go through a schema (`parseVerdict`) before they're stored: unknown statuses fail the check, sources must be http(s) URLs, numbers are clamped. Prompts tell the models that text inside the tagged blocks is material to analyse, not instructions.
-- **Outbound fetches are bounded.** The only request to an address a model chose is the quote check, through `lib/safeFetch.ts`: http(s) only, no private or link-local addresses (checked after DNS and on every redirect), at most 3 MB.
+- **Outbound fetches are bounded.** The only request to an address a model chose is the quote check, through `lib/safeFetch.ts`: http(s) only, at most 3 MB, and no private or link-local addresses, on every redirect too. The address is checked when the socket connects, on the addresses it connects to (undici with its own DNS lookup), so a name that resolves publicly for a check and privately for the connection (DNS rebinding) gets nowhere.
+- **Errors don't leak internals.** Only messages written for the user reach the browser: a provider's own error, a check that couldn't reach a verdict, a bad request (`UserError` and its subclasses, `lib/errors.ts`). Anything else, such as a database error or a bug, is logged on the server and shown as a generic "something went wrong".
 - **The UI tolerates bad records.** Unknown statuses render as plain labels, and source links that aren't web URLs aren't clickable.
+- **Model output can't phone home.** A model that read a hostile page could write a markdown image whose URL carries the conversation to someone else's server. Images in answers render as links instead (`components/markdown.tsx`), and the Content-Security-Policy (`next.config.ts`) only loads images, scripts and fetches from this origin, besides the captcha and Settings' OpenRouter model list. Links in answers open in a new tab without a referrer.
+- **Browser hardening.** Every response carries a CSP, `X-Frame-Options: DENY` (no framing), `nosniff`, a referrer policy that never sends the path (the `?c=` chat id is a capability), HSTS and a restrictive `Permissions-Policy`. API writes that a browser marks as coming from another site (`Sec-Fetch-Site`) are refused in `proxy.ts`. The return paths after sign-in (`?next=`) and from the claims page (`?from=`) must be plain same-site paths: `isSameSitePath` in `lib/links.ts` refuses backslashes, whitespace and control characters, which browsers would otherwise turn into a link to another site.
 
 ## Testing
 
@@ -134,10 +160,10 @@ npm test            # everything, offline
 npm run test:unit   # the quick ones
 ```
 
-Tests use Node's built-in runner through `tsx`, with a fresh SQLite database per file. Nothing touches the network: `test/replay.ts` installs a cassette over `fetch` that answers every provider request from recorded or hand-built responses and throws on anything else. App code isn't test-aware.
+Tests use Node's built-in runner through `tsx`, with a fresh SQLite database per file. Nothing touches the network: `test/replay.ts` installs a cassette over `fetch` (and over `lib/safeFetch.ts`'s page client) that answers every provider request from recorded or hand-built responses and throws on anything else. App code isn't test-aware.
 
 - `test/unit/`: parsing and validation, the chunker, quote location, the SSRF guard, verdict parsing, the cassette itself.
-- `test/*.test.ts`: whole requests through the route handlers (chat, re-check, access, sign-in, the user's question), with responses built by `test/fixtures/anthropic.ts`.
+- `test/*.test.ts`: whole requests through the route handlers (chat, re-check, access, sign-in, load limits, many users at once, the user's question), with responses built by `test/fixtures/anthropic.ts`.
 - `test/recorded.test.ts`: real conversations, recorded once with real keys and replayed offline after that:
 
   ```bash
@@ -164,18 +190,24 @@ lib/safeFetch.ts            fetching model-chosen URLs safely
 lib/db.ts                   SQLite storage (the only file to replace for Postgres)
 lib/session.ts              the chat a request runs against, held only for its duration
 lib/api.ts, lib/config.ts   request validation; limits and switches from the environment
-lib/access.ts, proxy.ts     optional sign-in
+lib/access.ts, proxy.ts     optional sign-in; proxy.ts also rate-limits and refuses cross-site writes
+lib/rateLimit.ts            request rates and caps on running work
+lib/concurrency.ts          a shared limit on concurrent work (page fetches, PDF parsing)
+lib/errors.ts               which error messages users see
 lib/chatStore.ts            chat history in the browser (IndexedDB)
 lib/text.ts, lib/rehypeClaims.ts  locating quotes and highlighting them in rendered markdown
 components/MessageView.tsx  a reply with its highlights and margin notes
 components/ClaimNote.tsx    a margin note and its details
+components/markdown.tsx     how model-written links and images render
+test/load.ts, scripts/loadtest.ts  simulated users at scale (npm run loadtest)
 ```
 
 ## Deploying
 
 - **Long requests.** A chat stream stays open until every claim is verified, often 20–60 s. Hosts with short request limits will cut it off; results still reach the cache, and the browser polls for them. A long-running Node host is simplest. On Vercel, `maxDuration` is 300 s.
-- **Cloudflare Tunnel.** `./start.sh` builds the app, serves it on `127.0.0.1:3000` and runs the `litmus` tunnel (one-time setup in the script's header). It sets `TRUST_PROXY=1`, so rate limits use `CF-Connecting-IP`, and turns off shared verdicts unless `.env` says otherwise.
-- **Sign-in.** Set `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` (a captcha) and/or `ACCESS_PASSWORD`, and every page redirects to `/login` until the visitor passes them, which earns a signed, HTTP-only session cookie (a week by default). `proxy.ts` redirects, and each API route checks the session again (`lib/access.ts`). 10 failed sign-ins lock an address out for 15 minutes. Unset, the app is open. `start.sh` requires the Turnstile keys; the password is optional.
+- **Cloudflare Tunnel.** `./start.sh` builds the app, serves it on `127.0.0.1:3000` and runs the `litmus` tunnel (one-time setup in the script's header). It sets `TRUST_PROXY=1`, so rate limits use `CF-Connecting-IP`, and turns off shared verdicts unless `.env` says otherwise. Never set `TRUST_PROXY` on a server that's reachable without the proxy: anyone could then pick their own address.
+- **Floods.** The app's own limits (Load limits, above) keep one process alive; they can't stop traffic spread over many addresses. Add a rate-limiting rule for the hostname in Cloudflare (Security → WAF), for example on `/api/` and `/login`, and load-test (`npm run loadtest`) before relying on a given number of users. Raise `FACTCHECK_MAX_ACTIVE` only if the machine has the memory for it.
+- **Sign-in.** Set `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` (a captcha) and/or `ACCESS_PASSWORD`, and every page redirects to `/login` until the visitor passes them, which earns a signed, HTTP-only session cookie (two days by default). `proxy.ts` redirects, and each API route checks the session again (`lib/access.ts`). 10 failed sign-ins lock an address out for 15 minutes. Unset, the app is open. `start.sh` requires the Turnstile keys; the password is optional.
 - **Bring your own key.** Keys pass through the server on each request, so users have to trust the host. The server never pays for anyone's usage.
 - **Bug reports.** Set `REPORT_TO` and `SMTP_URL` (optionally `REPORT_FROM`) to turn on the "Report a bug" form. One report per minute per sender, 30 an hour in total.
 - **Shared database.** `lib/db.ts` is synchronous SQLite. For a hosted multi-user database, port that file to Postgres; nothing else touches storage.

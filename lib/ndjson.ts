@@ -2,6 +2,7 @@
 // the work carries on regardless (results land in the claims cache), and nothing it does
 // afterwards can throw into the response.
 
+import { publicMessage } from "./errors";
 import type { StreamEvent } from "./types";
 
 export interface StreamContext {
@@ -58,7 +59,7 @@ export function ndjsonResponse(work: (ctx: StreamContext) => Promise<void>, clea
       try {
         await work(ctx);
       } catch (err) {
-        ctx.reportOnce(err instanceof Error ? err.message : String(err));
+        ctx.reportOnce(publicMessage(err));
       } finally {
         try {
           cleanup?.();

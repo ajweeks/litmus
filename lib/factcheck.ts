@@ -7,6 +7,7 @@ import { z } from "zod";
 import * as db from "./db";
 import { estimateCost, inputTokens, webSearchTool } from "./anthropic";
 import { LIMITS, sharedVerdicts } from "./config";
+import { UserError } from "./errors";
 import { isHttpUrl, stripTracking } from "./links";
 import { complete, describeError, generateText, Llm, research } from "./llm";
 import { providerOf } from "./models";
@@ -286,7 +287,7 @@ type VerdictInput = z.infer<typeof VerdictSchema>;
 /** Parse a verdict a model produced; throws a readable error when it isn't one. */
 export function parseVerdict(raw: unknown): VerdictInput {
   const res = VerdictSchema.safeParse(raw);
-  if (!res.success) throw new Error("The verifier returned a malformed verdict.");
+  if (!res.success) throw new UserError("The verifier returned a malformed verdict.");
   return res.data;
 }
 
@@ -369,7 +370,7 @@ export async function verifyText(args: VerifyTextArgs): Promise<VerifiedText> {
     usageOut = found.usage.outputTokens + record.usage.outputTokens;
     searches = found.usage.searches;
     cost = found.usage.costUsd + record.usage.costUsd;
-    if (!found.text.trim() || record.refused) throw new Error("The verifier model declined to check this claim.");
+    if (!found.text.trim() || record.refused) throw new UserError("The verifier model declined to check this claim.");
     verdict = parseVerdict(parseJson(record.text));
   } else {
     const messages: Anthropic.MessageParam[] = [{ role: "user", content: P.verifierUser(args.claim, args.quote, args.context) }];
@@ -401,7 +402,7 @@ export async function verifyText(args: VerifyTextArgs): Promise<VerifiedText> {
         if (block.type === "tool_use" && block.name === "submit_verdict") verdict = parseVerdict(block.input);
       }
       if (verdict) break;
-      if (res.stop_reason === "refusal") throw new Error("The verifier model declined to check this claim.");
+      if (res.stop_reason === "refusal") throw new UserError("The verifier model declined to check this claim.");
 
       messages.push({ role: "assistant", content: res.content });
       if (res.stop_reason === "pause_turn") continue;
@@ -410,7 +411,7 @@ export async function verifyText(args: VerifyTextArgs): Promise<VerifiedText> {
       messages.push({ role: "user", content: "Call submit_verdict now with your verdict." });
     }
   }
-  if (!verdict) throw new Error("The verifier finished without a verdict.");
+  if (!verdict) throw new UserError("The verifier finished without a verdict.");
 
   // Only keep quotes that are verifiably on the page; URLs the search didn't return get no quote.
   const sources = await Promise.all(
@@ -753,11 +754,13 @@ export function questionAskedAt(messages: Pick<ChatMessage, "role" | "kind" | "c
   return typeof t === "number" && Number.isFinite(t) && t > 0 ? t : null;
 }
 
+/** Made once: toLocaleDateString would build a new formatter on every call. */
+const DAY = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
 /** "Friday 23 October 2026, 09:34 UTC": a time for the prompts, unambiguous across locales. */
 export function askedOn(ms: number): string {
   const d = new Date(ms);
-  const date = d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-  return `${date.replace(",", "")}, ${d.toISOString().slice(11, 16)} UTC`;
+  return `${DAY.format(d).replace(",", "")}, ${d.toISOString().slice(11, 16)} UTC`;
 }
 
 /** How many of the user's latest messages `focusQuestion` reads, and how much of each. */

@@ -2,6 +2,7 @@
 // its own web search server tool. Model ids in this app are "openrouter:<vendor/model>".
 
 import { openRouterSlug } from "../models";
+import { UserError } from "../errors";
 import { providerFetch, readSse } from "../sse";
 import type { ToolActivity } from "../types";
 import type { CompleteArgs, CompleteResult, ReplyArgs, ReplyResult, ResearchArgs, ResearchResult, Usage } from "./types";
@@ -75,7 +76,7 @@ export async function streamOpenRouterReply(a: ReplyArgs): Promise<ReplyResult> 
     error?: { message?: string };
   };
   for await (const chunk of readSse<Chunk>(res, "OpenRouter")) {
-    if (chunk.error) throw new Error(`OpenRouter: ${chunk.error.message ?? "the response failed"}`);
+    if (chunk.error) throw new UserError(`OpenRouter: ${chunk.error.message ?? "the response failed"}`);
     if (chunk.usage) usage = toUsage(chunk.usage);
     const d = chunk.choices?.[0]?.delta;
     if (!d) continue;

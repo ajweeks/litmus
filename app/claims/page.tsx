@@ -9,7 +9,7 @@ import { Bold } from "@/components/Bold";
 import * as store from "@/lib/chatStore";
 import { fuzzyMatcher } from "@/lib/fuzzy";
 import { STATUS, formatCost, hostname, statusInfo } from "@/components/status";
-import { withTextFragment } from "@/lib/links";
+import { isSameSitePath, withTextFragment } from "@/lib/links";
 
 interface Filters {
   q: string;
@@ -40,9 +40,8 @@ const EMPTY: Filters = {
 
 /** The chat this page was opened from (only same-site paths), else the start page. */
 function backTo(): string {
-  const from = new URLSearchParams(location.search).get("from") ?? "";
-  // A same-site path only: not "//host", not "/\\host" (which browsers read as "//host"), no scheme.
-  return /^\/(?![\/\\])/.test(from) ? from : "/";
+  const from = new URLSearchParams(location.search).get("from");
+  return isSameSitePath(from) ? from : "/";
 }
 
 /** Whether a verdict is still current, and whether later chats may reuse it. */

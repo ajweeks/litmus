@@ -19,6 +19,7 @@ import { triageProvider } from "@/lib/triage";
 import type { Claim } from "@/lib/types";
 import { hasAccess, unauthorized } from "@/lib/access";
 import { runStoppable } from "@/lib/stop";
+import { startWork } from "@/lib/rateLimit";
 import { contributorOf, effectiveSettings } from "@/lib/contribute";
 
 export const runtime = "nodejs";
@@ -56,7 +57,14 @@ export async function POST(req: Request) {
     if (err instanceof MissingKeyError) return jsonError(err.message, 401);
     throw err;
   }
-  holdChat(payload);
+  const slot = startWork(req);
+  if (slot instanceof Response) return slot;
+  try {
+    holdChat(payload);
+  } catch (err) {
+    slot.release();
+    throw err;
+  }
 
   const chatId = payload.chat.id;
   const messageId = target.id;
@@ -127,6 +135,9 @@ export async function POST(req: Request) {
       const done = db.getMessage(messageId);
       if (done) send({ type: "summary", message: done });
     }),
-    () => releaseChat(chatId),
+    () => {
+      releaseChat(chatId);
+      slot.release();
+    },
   );
 }

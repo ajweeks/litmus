@@ -5,7 +5,7 @@
 //   TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY   captcha, solved once per session (both or neither)
 //   ACCESS_PASSWORD                            shared password, asked once per session
 //   SESSION_SECRET                             signs session cookies (default: derived from the above)
-//   SESSION_HOURS                              session lifetime (default 168, a week)
+//   SESSION_HOURS                              session lifetime (default 48, two days)
 //
 // Settings are read on each call rather than at import: `proxy.ts` and the route handlers are
 // bundled separately, and both must agree. For the same reason the default signing key is derived
@@ -14,6 +14,7 @@
 
 import crypto from "node:crypto";
 import { clientAddress } from "./api";
+import { isSameSitePath } from "./links";
 
 export const SESSION_COOKIE = "litmus_session";
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -44,7 +45,7 @@ function signingKey(): string {
 
 const sessionMs = () => {
   const h = Number(process.env.SESSION_HOURS);
-  return (Number.isFinite(h) && h > 0 ? h : 168) * 3_600_000;
+  return (Number.isFinite(h) && h > 0 ? h : 48) * 3_600_000;
 };
 
 const sign = (data: string) => crypto.createHmac("sha256", signingKey()).update(data).digest("base64url");
@@ -151,9 +152,9 @@ export async function signIn(req: Request, body: Record<string, unknown>, now = 
 /** Forget remembered failures (tests). */
 export const resetSignInFailures = () => failures.clear();
 
-/** A same-site path to return to after signing in; anything else (another origin, `//host`) becomes "/". */
+/** A same-site path to return to after signing in (`isSameSitePath`); anything else becomes "/". */
 export function safeNext(raw: string | null | undefined): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return "/";
+  if (!isSameSitePath(raw)) return "/";
   if (raw === "/login" || raw.startsWith("/login?") || raw.startsWith("/api/")) return "/";
   return raw.slice(0, 2000);
 }

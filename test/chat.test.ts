@@ -13,6 +13,7 @@ useTempDb();
 import { POST } from "../app/api/chat/route";
 import * as db from "../lib/db";
 import { holdCount } from "../lib/session";
+import { runningWork } from "../lib/rateLimit";
 import { resolver } from "../lib/safeFetch";
 
 const REPLY = "The Eiffel Tower is 330 metres tall.\n\nIt was completed in 1887 for the World's Fair.";
@@ -63,6 +64,7 @@ describe("POST /api/chat (offline)", () => {
     assert.equal(res.status, 200);
     assert.match(res.headers.get("content-type") ?? "", /x-ndjson/);
     const events = await readEvents(res);
+    assert.equal(runningWork(), 0, "the stream gave its work slot back");
 
     // Order and completeness of the stream.
     assert.equal(events[0].type, "meta");
@@ -152,6 +154,7 @@ describe("POST /api/chat (offline)", () => {
     assert.equal((await bad({ chat: { id: "chat_1", title: "" }, messages: [], content: "hi", settings: {} })).status, 400);
     assert.equal((await bad({ ...chat(), content: "hi", settings: {} }, {})).status, 401);
     const other = newId("chat");
+    assert.equal(runningWork(), 0);
     assert.equal(holdCount(other), 0);
     assert.equal(db.getMessages(other).length, 0);
   });

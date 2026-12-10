@@ -5,6 +5,7 @@
 //
 // The Decisions API is alpha: request and response shapes may change.
 
+import { UserError } from "./errors";
 import { TRIAGE_CRITERIA, TRIAGE_INSTRUCTIONS } from "./prompts";
 import { ProviderError, statusMessage } from "./sse";
 import { stopSignal } from "./stop";
@@ -60,7 +61,7 @@ export function parseShares(body: unknown): Pick<TriageScore, "pAccurate" | "pIn
   const share = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, v) : null);
   const clamp = (v: number | null) => (v === null ? null : Math.min(1, v));
   const accurate = share(probs?.accurate);
-  if (accurate === null) throw new Error("Decisions API returned no probability.");
+  if (accurate === null) throw new UserError("Decisions API returned no probability.");
   const inaccurate = share(probs?.inaccurate);
   const unsure = share(probs?.unsure);
   if (inaccurate !== null && unsure !== null) {

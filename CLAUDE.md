@@ -8,4 +8,6 @@ API keys live only in the browser and are sent per request; the server never rea
 
 Checks: `npm run typecheck && npm test` (offline).
 
+The public site may be running from this checkout (`start.sh`: `next start` on port 3000 behind the `litmus` tunnel). Check with `ss -ltnp | grep :3000` before running `next build` here, which replaces `.next` under it; build a copy elsewhere instead (a copy needs its own `node_modules`, Turbopack won't follow a symlink). Changes reach the site only when it's restarted.
+
 Several agents may work in this checkout at once. When you start a task that edits files, register with `scripts/agents.sh start "<one line: your task>"` and keep the id it prints; run `scripts/agents.sh stop <id>` when you're done. `scripts/agents.sh others <id>` shows who else is working (exit 1 if nobody).

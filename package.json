@@ -10,7 +10,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
-    "test:unit": "node --import tsx --test \"test/unit/*.test.ts\""
+    "test:unit": "node --import tsx --test \"test/unit/*.test.ts\"",
+    "loadtest": "node --import tsx scripts/loadtest.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
@@ -23,6 +24,7 @@
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
+    "undici": "^8.14.1",
     "unpdf": "2.2.3",
     "zod": "^4.6.7"
   },

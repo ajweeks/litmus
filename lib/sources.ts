@@ -4,6 +4,7 @@
 // is the page's own wording, not the model's.
 
 import { isHttpUrl, withTextFragment } from "./links";
+import { ConcurrencyLimit } from "./concurrency";
 import { LIMITS } from "./config";
 import { safeFetchBytes, safeFetchText } from "./safeFetch";
 import { locate } from "./text";
@@ -35,6 +36,13 @@ interface PageText {
   pdf: boolean;
 }
 
+// Every check in the process shares these. A page read buffers up to 3 MB (a PDF up to 20 MB), and
+// parsing a PDF holds the main thread, so a burst of checks would otherwise run the server out of
+// memory or stall every other request. Work that waits too long is skipped: the quote is then
+// left unverified, as for a page that couldn't be read.
+const pageFetches = new ConcurrencyLimit(LIMITS.pageFetches, 30_000);
+const pdfParses = new ConcurrencyLimit(LIMITS.pdfParses, 30_000);
+
 /** PDF text per page, with words hyphenated across line breaks joined again ("yr-\nkesexamen"). */
 async function pdfPages(bytes: Uint8Array): Promise<string[]> {
   const { extractText, getDocumentProxy } = await import("unpdf");
@@ -45,33 +53,77 @@ async function pdfPages(bytes: Uint8Array): Promise<string[]> {
   return (Array.isArray(text) ? text : [text]).map((t) => t.replace(/(\p{L})-\s*\n\s*(\p{L})/gu, "$1$2"));
 }
 
+/** Recently read pages, oldest first, kept within `LIMITS.pageCacheChars` in total and 50 pages. */
 const pageCache = new Map<string, PageText | null>();
+let cachedChars = 0;
+const charsOf = (t: PageText | null) => (t ? t.pages.reduce((n, p) => n + p.length, 0) : 0);
+
+function cachePage(url: string, text: PageText | null) {
+  const size = charsOf(text);
+  if (size > LIMITS.pageCacheChars) return;
+  if (pageCache.has(url)) {
+    cachedChars -= charsOf(pageCache.get(url)!);
+    pageCache.delete(url);
+  }
+  while (pageCache.size && (pageCache.size >= 50 || cachedChars + size > LIMITS.pageCacheChars)) {
+    const [oldest, t] = pageCache.entries().next().value!;
+    cachedChars -= charsOf(t);
+    pageCache.delete(oldest);
+  }
+  pageCache.set(url, text);
+  cachedChars += size;
+}
+
+/** Marks a page that wasn't read because the server was busy: not cached, it may be readable later. */
+const BUSY = Symbol("busy");
+
+/** Pages being read now, so claims citing the same page at once share one download. */
+const reading = new Map<string, Promise<PageText | null>>();
 
 /** The page's text, or null if it can't be read. Only public http(s) hosts are fetched (lib/safeFetch.ts). */
-async function fetchPageText(url: string): Promise<PageText | null> {
-  if (pageCache.has(url)) return pageCache.get(url)!;
-  let out: PageText | null = null;
+function fetchPageText(url: string): Promise<PageText | null> {
+  if (pageCache.has(url)) return Promise.resolve(pageCache.get(url)!);
+  return reading.get(url) ?? startReading(url);
+}
+
+function startReading(url: string): Promise<PageText | null> {
+  const pending = pageFetches
+    .run(async () => ({ text: await readPage(url) }) as const)
+    .then((read) => {
+      // No fetch slot in time (null) or no PDF parser in time (BUSY): not cached, so a later check retries.
+      if (!read || read.text === BUSY) return null;
+      cachePage(url, read.text);
+      return read.text;
+    })
+    .finally(() => reading.delete(url));
+  reading.set(url, pending);
+  return pending;
+}
+
+/** Fetch and extract a page's text: null if it can't be read or isn't text or a PDF. */
+async function readPage(url: string): Promise<PageText | null | typeof BUSY> {
+  const headers = { "User-Agent": "Mozilla/5.0 (compatible; litmus/0.1; quote verification)" };
+  const pdf = async (bytes: Uint8Array) => {
+    const pages = await pdfParses.run(() => pdfPages(bytes));
+    return pages ? { pages, pdf: true } : BUSY;
+  };
   try {
-    const headers = { "User-Agent": "Mozilla/5.0 (compatible; litmus/0.1; quote verification)" };
     if (/\.pdf($|[?#])/i.test(url)) {
       const res = await safeFetchBytes(url, { headers, maxBytes: LIMITS.pdfBytes, timeoutMs: 20000 });
-      if (res.status >= 200 && res.status < 300 && !res.truncated && /pdf|octet-stream/.test(res.contentType)) out = { pages: await pdfPages(res.bytes), pdf: true };
-    } else {
-      const res = await safeFetchText(url, { headers });
-      if (res.status >= 200 && res.status < 300) {
-        if (/text\/html|text\/plain/.test(res.contentType)) out = { pages: [htmlToText(res.text)], pdf: false };
-        else if (/application\/pdf/.test(res.contentType)) {
-          const bytes = await safeFetchBytes(url, { headers, maxBytes: LIMITS.pdfBytes, timeoutMs: 20000 });
-          if (!bytes.truncated) out = { pages: await pdfPages(bytes.bytes), pdf: true };
-        }
-      }
+      if (res.status >= 200 && res.status < 300 && !res.truncated && /pdf|octet-stream/.test(res.contentType)) return await pdf(res.bytes);
+      return null;
     }
+    const res = await safeFetchText(url, { headers });
+    if (res.status < 200 || res.status >= 300) return null;
+    if (/text\/html|text\/plain/.test(res.contentType)) return { pages: [htmlToText(res.text)], pdf: false };
+    if (/application\/pdf/.test(res.contentType)) {
+      const bytes = await safeFetchBytes(url, { headers, maxBytes: LIMITS.pdfBytes, timeoutMs: 20000 });
+      if (!bytes.truncated) return await pdf(bytes.bytes);
+    }
+    return null;
   } catch {
-    out = null;
+    return null;
   }
-  if (pageCache.size > 50) pageCache.delete(pageCache.keys().next().value!);
-  pageCache.set(url, out);
-  return out;
 }
 
 /** The exact span of `haystack` that matches `quote` (ignoring case, whitespace and markup characters). */

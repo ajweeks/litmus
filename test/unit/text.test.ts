@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { locate, normalize } from "../../lib/text";
+import { locate, normalize, normalizeWithMap } from "../../lib/text";
 import { createChunker, quoteKey, semaphore } from "../../lib/factcheck";
 import { isHttpUrl, withTextFragment } from "../../lib/links";
 import { htmlToText } from "../../lib/sources";
@@ -24,6 +24,19 @@ describe("locate", () => {
   it("normalises consistently", () => {
     assert.equal(normalize("  A  *b*\tC "), "a b c");
     assert.equal(quoteKey("  Hello   World "), "hello world");
+  });
+  it("folds typographic punctuation and Unicode spaces, mapping back to the original", () => {
+    const text = "Größe\u00a0—\u2003‘Ünïcode’ | “x”";
+    const { norm, map } = normalizeWithMap(text);
+    assert.equal(norm, "größe - 'ünïcode' \"x\"");
+    assert.equal(map.length, norm.length);
+    assert.equal(text[map[norm.indexOf("ü")]], "Ü");
+  });
+  it("keeps everything when lower-casing lengthens characters", () => {
+    const text = "İ".repeat(40) + " Tail END";
+    const { norm, map } = normalizeWithMap(text);
+    assert.ok(norm.endsWith(" tail end"), norm.slice(-12));
+    assert.equal(text[map[map.length - 1]], "D");
   });
 });
 

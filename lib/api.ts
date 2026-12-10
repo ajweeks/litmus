@@ -3,13 +3,14 @@
 // through lib/session.ts, so a malformed request gets a 4xx rather than a stack trace.
 
 import { LIMITS } from "./config";
+import { UserError } from "./errors";
 import { isCheckerModel, isMainModel } from "./models";
 import { PROVIDER_IDS, type Provider } from "./providers";
 import { isValidTriageModel } from "./triage";
 import type { Importance, Settings, Strictness } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
 
-export class BadRequest extends Error {
+export class BadRequest extends UserError {
   constructor(
     message: string,
     readonly status = 400,
@@ -117,6 +118,19 @@ export function parseSettings(raw: unknown, opts: { needMain: boolean }): Settin
 export function chatParam(req: Request): string | null {
   const v = new URL(req.url).searchParams.get("chat");
   return isId(v) ? v : null;
+}
+
+/**
+ * Whether this is a write (anything but GET, HEAD and OPTIONS) that a browser says another site
+ * started. Browsers send `Sec-Fetch-Site` on every request; same-origin calls from the app say
+ * `same-origin`, a top-level navigation says `none`. Clients that don't send it (curl, servers)
+ * aren't browsers carrying a victim's cookie, so they're let through. A defence in depth: the
+ * session cookie is SameSite=Lax, and API keys travel in headers that a cross-site form can't set.
+ */
+export function crossSiteWrite(req: Request): boolean {
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return false;
+  const site = req.headers.get("sec-fetch-site");
+  return site === "cross-site" || site === "same-site";
 }
 
 /**

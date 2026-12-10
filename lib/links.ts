@@ -11,6 +11,15 @@ export function isHttpUrl(url: string): boolean {
 }
 
 /**
+ * Whether `raw` is a path on this site, safe to navigate to from a query parameter: it starts with
+ * one `/`, and has no backslash, whitespace or control character anywhere. Browsers read `\` as `/`
+ * and drop tabs and newlines from URLs, so `/\t/evil.example` would otherwise land on `//evil.example`.
+ */
+export function isSameSitePath(raw: string | null | undefined): raw is string {
+  return !!raw && raw.startsWith("/") && !raw.startsWith("//") && !/[\\\s\x00-\x1f\x7f]/.test(raw);
+}
+
+/**
  * The URL without `utm_*` tracking parameters. Search APIs add their own (OpenAI's web search
  * appends `utm_source=openai`), and they shouldn't be passed on to the sites we link to.
  * Anything that isn't a parseable web URL is returned unchanged.

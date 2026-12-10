@@ -6,6 +6,7 @@ import type { ToolActivity } from "@/lib/types";
 import { modelLabel } from "@/lib/models";
 import { hostname } from "./status";
 import { stripTracking } from "@/lib/links";
+import { MARKDOWN_COMPONENTS } from "./markdown";
 
 /** The latest heading the summary gave (summaries often start sections with **a title**), else its last line. */
 function liveLine(text: string): string {
@@ -68,7 +69,7 @@ export function Thinking({
       {open && (
         <div className="thinking__body">
           {model && <p className="thinking__model">Answered by {modelLabel(model)}</p>}
-          {text && <ReactMarkdown>{text}</ReactMarkdown>}
+          {text && <ReactMarkdown components={MARKDOWN_COMPONENTS}>{text}</ReactMarkdown>}
           {activity.length > 0 && (
             <ul className="activity">
               {activity.map((a, i) => (

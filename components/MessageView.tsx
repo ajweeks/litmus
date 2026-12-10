@@ -9,6 +9,7 @@ import { CORRECTABLE_STATUSES, isNotableProblem } from "@/lib/types";
 import { Bold } from "./Bold";
 import { ClaimNote } from "./ClaimNote";
 import { CopyButton } from "./CopyButton";
+import { MARKDOWN_COMPONENTS } from "./markdown";
 import { Thinking } from "./Thinking";
 import { TimeAgo, duration } from "./TimeAgo";
 import { SEVERITY, isPending, statusInfo } from "./status";
@@ -39,7 +40,7 @@ interface Props {
 
 const Markdown = memo(function Markdown({ text, targets }: { text: string; targets: HighlightTarget[] }) {
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeClaims, { claims: targets }]]}>
+    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeClaims, { claims: targets }]]} components={MARKDOWN_COMPONENTS}>
       {text}
     </ReactMarkdown>
   );

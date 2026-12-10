@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { installCassette, normalizeBody, requestKey, routeOf } from "../replay";
+import { transport } from "../../lib/safeFetch";
 
 describe("cassette", () => {
   let uninstall = () => {};
@@ -61,12 +62,15 @@ describe("cassette", () => {
     assert.equal(await ask("the moon orbits the earth monthly"), "moon");
   });
 
-  it("restores the real fetch on uninstall", () => {
+  it("restores the real fetch and page client on uninstall", () => {
     const real = globalThis.fetch;
+    const realPages = transport.fetch;
     const c = installCassette({ mode: "replay", entries: [] });
     assert.notEqual(globalThis.fetch, real);
+    assert.notEqual(transport.fetch, realPages);
     c.uninstall();
     uninstall = () => {};
     assert.equal(globalThis.fetch, real);
+    assert.equal(transport.fetch, realPages);
   });
 });

@@ -83,7 +83,7 @@ describe("session tokens", () => {
     const now = Date.now();
     const { token, maxAge } = newSession(now);
     assert.equal(validSession(token, now), true);
-    assert.equal(maxAge, 168 * 3600);
+    assert.equal(maxAge, 48 * 3600);
     assert.equal(validSession(token, now + maxAge * 1000 + 1), false);
   });
   it("rejects tampered, malformed and foreign tokens", () => {
@@ -210,7 +210,8 @@ describe("safeNext", () => {
   it("keeps same-site paths and drops everything else", () => {
     assert.equal(safeNext("/claims?q=1"), "/claims?q=1");
     assert.equal(safeNext(undefined), "/");
-    for (const bad of ["https://evil.example", "//evil.example", "/\\evil.example", "evil", "/login", "/login?next=/", "/api/chat"])
+    const sneaky = ["/\t/evil.example", "/\n/evil.example", "/ /evil.example", "/x\\..\\\\evil.example", "/\u0000"];
+    for (const bad of ["https://evil.example", "//evil.example", "/\\evil.example", "evil", "/login", "/login?next=/", "/api/chat", ...sneaky])
       assert.equal(safeNext(bad), "/", bad);
   });
 });

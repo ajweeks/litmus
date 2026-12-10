@@ -7,6 +7,7 @@ import { isCheckerModel } from "@/lib/models";
 import { DEFAULT_SETTINGS } from "@/lib/types";
 import { hasAccess, unauthorized } from "@/lib/access";
 import { runStoppable } from "@/lib/stop";
+import { startWork } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -52,7 +53,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (err instanceof MissingKeyError) return jsonError(err.message, 401);
     throw err;
   }
-  holdChat(payload);
+  const slot = startWork(req);
+  if (slot instanceof Response) return slot;
+  try {
+    holdChat(payload);
+  } catch (err) {
+    slot.release();
+    throw err;
+  }
   try {
     const message = db.getMessage(claim.messageId);
     const result = await runStoppable(payload.chat.id, async () => {
@@ -72,5 +80,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     return jsonError(describeError(err), 502);
   } finally {
     releaseChat(payload.chat.id);
+    slot.release();
   }
 }

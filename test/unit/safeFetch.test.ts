@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { isPrivateAddress, readUpTo, resolver, safeFetchText, urlProblem } from "../../lib/safeFetch";
+import type { LookupOptions } from "node:dns";
+import { isPrivateAddress, publicOnlyLookup, readUpTo, resolver, safeFetchText, transport, urlProblem } from "../../lib/safeFetch";
 
 describe("isPrivateAddress", () => {
   it("flags loopback, RFC1918, link-local, metadata and reserved ranges", () => {
@@ -35,50 +36,88 @@ describe("urlProblem", () => {
 });
 
 describe("safeFetchText", () => {
-  const realFetch = globalThis.fetch;
+  const realTransport = transport.fetch;
   const realLookup = resolver.lookup;
   afterEach(() => {
-    globalThis.fetch = realFetch;
+    transport.fetch = realTransport;
     resolver.lookup = realLookup;
   });
 
-  it("refuses hosts that resolve to private addresses without calling fetch", async () => {
+  // These use the real HTTP client: the lookup refuses before any socket opens, so they stay offline.
+  it("refuses, when connecting, a host that resolves to a private address", async () => {
     resolver.lookup = async () => ["10.0.0.5"];
-    let called = false;
-    globalThis.fetch = (async () => {
-      called = true;
-      return new Response("x");
-    }) as typeof fetch;
     await assert.rejects(safeFetchText("https://evil.example/"), /private/);
-    assert.equal(called, false);
+  });
+
+  it("refuses a host with any private address among public ones", async () => {
+    resolver.lookup = async () => ["93.184.216.34", "127.0.0.1"];
+    await assert.rejects(safeFetchText("https://evil.example/"), /private/);
   });
 
   it("follows redirects with the same check on every hop", async () => {
     resolver.lookup = async (host) => (host === "public.example" ? ["93.184.216.34"] : ["127.0.0.1"]);
     const seen: string[] = [];
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-      const url = input.toString();
-      seen.push(url);
-      if (url === "https://public.example/a") return new Response(null, { status: 302, headers: { location: "/b" } });
-      if (url === "https://public.example/b") return new Response(null, { status: 302, headers: { location: "http://intranet.example/" } });
-      return new Response("should not get here");
-    }) as typeof fetch;
+    transport.fetch = async (url, init) => {
+      seen.push(url.toString());
+      if (url.hostname !== "public.example") return realTransport(url, init);
+      if (url.pathname === "/a") return new Response(null, { status: 302, headers: { location: "/b" } });
+      return new Response(null, { status: 302, headers: { location: "http://intranet.example/" } });
+    };
     await assert.rejects(safeFetchText("https://public.example/a"), /private/);
-    assert.deepEqual(seen, ["https://public.example/a", "https://public.example/b"]);
+    assert.deepEqual(seen, ["https://public.example/a", "https://public.example/b", "http://intranet.example/"]);
+  });
+
+  it("doesn't send a redirect to a private address literal anywhere", async () => {
+    const seen: string[] = [];
+    transport.fetch = async (url) => {
+      seen.push(url.toString());
+      return new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data/" } });
+    };
+    await assert.rejects(safeFetchText("https://public.example/"), /private address/);
+    assert.deepEqual(seen, ["https://public.example/"]);
   });
 
   it("returns the body, cut at the byte limit", async () => {
-    resolver.lookup = async () => ["93.184.216.34"];
-    globalThis.fetch = (async () => new Response("abcdefghij", { headers: { "content-type": "text/plain" } })) as typeof fetch;
+    transport.fetch = async () => new Response("abcdefghij", { headers: { "content-type": "text/plain" } });
     const r = await safeFetchText("https://public.example/", { maxBytes: 4 });
     assert.equal(r.text, "abcd");
     assert.equal(r.contentType, "text/plain");
   });
 
   it("gives up after too many redirects", async () => {
-    resolver.lookup = async () => ["93.184.216.34"];
-    globalThis.fetch = (async () => new Response(null, { status: 301, headers: { location: "/again" } })) as typeof fetch;
+    transport.fetch = async () => new Response(null, { status: 301, headers: { location: "/again" } });
     await assert.rejects(safeFetchText("https://public.example/"), /redirects/);
+  });
+});
+
+describe("publicOnlyLookup", () => {
+  const realLookup = resolver.lookup;
+  afterEach(() => {
+    resolver.lookup = realLookup;
+  });
+  const lookup = (options: LookupOptions) =>
+    new Promise<{ err: Error | null; address: unknown; family?: number }>((resolve) =>
+      publicOnlyLookup("site.example", options, (err, address, family) => resolve({ err, address, family })),
+    );
+
+  it("hands the socket only vetted addresses, in the shape it asked for", async () => {
+    resolver.lookup = async () => ["93.184.216.34", "2606:2800:220:1::1"];
+    assert.deepEqual(await lookup({}), { err: null, address: "93.184.216.34", family: 4 });
+    assert.deepEqual((await lookup({ all: true })).address, [
+      { address: "93.184.216.34", family: 4 },
+      { address: "2606:2800:220:1::1", family: 6 },
+    ]);
+    assert.deepEqual((await lookup({ all: true, family: 6 })).address, [{ address: "2606:2800:220:1::1", family: 6 }]);
+  });
+
+  it("fails the connection when the name now resolves privately (DNS rebinding)", async () => {
+    resolver.lookup = async () => ["192.168.1.1"];
+    assert.match((await lookup({ all: true })).err?.message ?? "", /private/);
+  });
+
+  it("fails when no address of the wanted family exists", async () => {
+    resolver.lookup = async () => ["93.184.216.34"];
+    assert.match((await lookup({ family: 6 })).err?.message ?? "", /resolve/);
   });
 });
 

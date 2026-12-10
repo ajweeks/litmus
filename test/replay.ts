@@ -1,6 +1,7 @@
 // Record-and-replay for every outbound HTTP call the server makes (model providers, triage,
 // source pages). Installed over globalThis.fetch, which the Anthropic SDK and the plain-fetch
-// provider modules all resolve at call time, so no app code needs to know it's under test.
+// provider modules all resolve at call time, so no app code needs to know it's under test. Source
+// pages go through lib/safeFetch.ts's own client, which is pointed at the same fetch meanwhile.
 //
 // Modes (LITMUS_CASSETTE_MODE, default "replay"):
 //   replay  - serve recorded responses; an unknown request throws, so a test can never go online.
@@ -16,6 +17,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { transport } from "../lib/safeFetch";
 
 export type Mode = "replay" | "record" | "auto";
 
@@ -157,6 +159,7 @@ const KEPT_HEADERS = ["content-type", "request-id", "x-request-id", "location"];
 export function installCassette(opts: { file?: string; entries?: CassetteEntry[]; mode?: Mode } = {}): Cassette {
   const mode: Mode = opts.mode ?? ((process.env.LITMUS_CASSETTE_MODE as Mode) || "replay");
   const realFetch = globalThis.fetch;
+  const realTransport = transport.fetch;
   const entries: CassetteEntry[] = [...(opts.entries ?? [])];
   if (opts.file && fs.existsSync(opts.file)) entries.push(...(JSON.parse(fs.readFileSync(opts.file, "utf8")) as StoredEntry[]));
   const used = new Set<CassetteEntry>();
@@ -206,12 +209,14 @@ export function installCassette(opts: { file?: string; entries?: CassetteEntry[]
     served.push({ request: req, route });
     return toResponse(entry.response);
   }) as typeof fetch;
+  transport.fetch = (url, init) => globalThis.fetch(url, init);
 
   return {
     misses,
     served,
     uninstall() {
       globalThis.fetch = realFetch;
+      transport.fetch = realTransport;
       if (opts.file && recorded.length) {
         const all = entries.filter((e): e is StoredEntry => !!e.key && !!e.request && !e.match);
         fs.mkdirSync(path.dirname(opts.file), { recursive: true });

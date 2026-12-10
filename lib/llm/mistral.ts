@@ -2,6 +2,7 @@
 // research go through it; structured completions use chat completions with a JSON schema.
 
 import { priceOf } from "../models";
+import { UserError } from "../errors";
 import { providerFetch, readSse } from "../sse";
 import type { ToolActivity } from "../types";
 import type { CompleteArgs, CompleteResult, ReplyArgs, ReplyResult, ResearchArgs, ResearchResult, Usage } from "./types";
@@ -114,7 +115,7 @@ export async function streamMistralReply(a: ReplyArgs): Promise<ReplyResult> {
     } else if (e.type === "conversation.response.done") {
       usage = toUsage(a.model, e.usage);
     } else if (e.type === "conversation.response.error") {
-      throw new Error(`Mistral: ${e.message ?? "the response failed"}`);
+      throw new UserError(`Mistral: ${e.message ?? "the response failed"}`);
     }
   }
   a.onUsage?.(usage);

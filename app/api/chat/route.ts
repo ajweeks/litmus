@@ -12,6 +12,7 @@ import type { Turn } from "@/lib/llm";
 import type { ChatMessage, ToolActivity } from "@/lib/types";
 import { hasAccess, unauthorized } from "@/lib/access";
 import { runStoppable } from "@/lib/stop";
+import { startWork } from "@/lib/rateLimit";
 import { contributorOf, effectiveSettings } from "@/lib/contribute";
 
 export const runtime = "nodejs";
@@ -66,8 +67,19 @@ export async function POST(req: Request) {
   if (!payload) return jsonError("Invalid chat.");
   const chat = payload.chat;
 
-  // Held until the stream ends. Anything that fails before the stream starts releases it here.
-  holdChat(payload);
+  const slot = startWork(req);
+  if (slot instanceof Response) return slot;
+  try {
+    holdChat(payload);
+  } catch (err) {
+    slot.release();
+    throw err;
+  }
+  // Both are held until the stream ends. Anything that fails before the stream starts releases them here.
+  const done = () => {
+    releaseChat(chat.id);
+    slot.release();
+  };
   let userMessage: ChatMessage, systemMessage: ChatMessage | null, assistant: ChatMessage, pendingIds: string[], history: Turn[];
   /** The user's own messages so far, this one included (a correction request isn't one). */
   let questions: string[];
@@ -109,7 +121,7 @@ export async function POST(req: Request) {
     askedAt = questionAskedAt(stored);
     assistant = db.addMessage({ chatId: chat.id, role: "assistant", content: "", kind: "normal", model: settings.mainModel });
   } catch (err) {
-    releaseChat(chat.id);
+    done();
     throw err;
   }
 
@@ -230,6 +242,6 @@ export async function POST(req: Request) {
         if (done) send({ type: "summary", message: done });
       }
     }),
-    () => releaseChat(chat.id),
+    done,
   );
 }
