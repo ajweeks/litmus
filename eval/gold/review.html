@@ -354,7 +354,8 @@ function hints(c) {
       el("div", {}, a.status, a.importance ? ` (${a.importance})` : "", a.confidence != null ? `, confidence ${a.confidence}` : "",
         a.verifierModel ? ` · ${a.verifierModel}` : "", a.jev != null ? ` · Jev P(accurate) ${a.jev.toFixed(2)}` : ""),
       a.summary ? el("div", {}, a.summary) : null,
-      a.correction ? el("div", { class: "meta" }, "Correction: ", a.correction) : null);
+      a.correction ? el("div", { class: "meta" }, "Correction: ", a.correction) : null,
+      a.vote === "disagree" ? el("div", { class: "meta" }, "A user voted that this verdict is wrong.") : null);
     if (a.sources?.length) d.append(el("ul", {}, ...a.sources.map((s) => {
       const href = safeHref(s.url);
       return el("li", {}, href ? el("a", { href, target: "_blank", rel: "noopener noreferrer" }, s.title || s.url) : (s.title || s.url),

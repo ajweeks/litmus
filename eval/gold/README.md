@@ -33,9 +33,25 @@ npx tsx eval/gold/report.ts claude-1
 
 `--set` picks the set's model as judge (any other is refused) and runs only the cases you've verified. Picking is stable and only adds: `--size 16` grows every set without changing what's in it.
 
+## Comparing checkers (for the public stats)
+
+The per-model sets above compare a model with itself. To compare checkers with each other, which is what the public stats publish (`docs/hallucination-index.md`), run each one as judge on the shared labelled cases, then compare the runs:
+
+```bash
+npx tsx eval/gold/run.ts --name haiku-1 --judge claude-haiku-5-5 --labelled --reps 3 --go
+npx tsx eval/gold/run.ts --name luna-1 --judge openrouter:openai/gpt-6-luna --labelled --reps 3 --go
+npx tsx eval/gold/compare.ts haiku-1 luna-1 --json eval/gold/checkers.json
+```
+
+`compare.ts` scores every checker on the same claims: the labelled, unflagged cases every run answered. Each case counts once, by the majority of its reps, and every figure comes with a 95% interval. With a few dozen labels the intervals are wide, so read them before reading the rates. Runs made with `--set` are refused. `--json` writes the figures for the public page.
+
+These numbers come from your labels, not from users' votes. People vote mostly when a verdict looks wrong, so votes are used to find cases (below), not to score checkers.
+
 ## The cases
 
 `build.ts` takes the 56 cases from `eval/verifier/cases.json` and up to 100 claims from your own chats in `data/factcheck.db` (`--chat N` to change). From the chats it picks every claim Jev let skip, then the errors the app found, then unverifiables, then supported claims spread across Jev's scores. Copies and duplicates are left out. Running it again only adds cases and never changes a label.
+
+It also adds every verdict a user voted against in the app (thumbs down on a margin note), ahead of and on top of the `--chat` quota, since these are the likeliest wrong verdicts. By default it takes only votes from users who opted in to the public stats, because `cases.json` may be committed. `--all-disputes` takes every vote, for a database only you use, and `--no-disputes` takes none. Disputed cases are kept even without a question. The vote is a hint, hidden until you reveal hints, so it doesn't sway a blind label. A case already in the file gets the vote as a hint if its verdict is voted against later.
 
 **`cases.json` contains claims from your chats, with the questions you asked.** Check it before committing.
 

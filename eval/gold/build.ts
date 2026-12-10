@@ -2,7 +2,12 @@
 //   - the 56 hand-written cases in eval/verifier/cases.json (their labels become hints for you to check);
 //   - claims from your own chats in data/factcheck.db, sampled so every kind is represented: all the
 //     errors the app found, all the claims Jev let skip, unverifiables, and supported claims spread
-//     across Jev's scores.
+//     across Jev's scores;
+//   - every verdict a user voted against in the app (the thumbs down on a margin note): the likeliest
+//     wrong verdicts, so the gold set grows from real mistakes. By default only votes from users who
+//     opted in to the public stats, since their claims may be published; --all-disputes takes every
+//     vote (a database only you use), --no-disputes none. They're kept even without a question, and
+//     the vote is a hint, hidden until you reveal hints.
 // Chat cases need the user's question. It's looked up in the database's messages, in the transcripts
 // eval/conversations/generate.ts writes, and in an export of the browser's chats (--chats; see
 // questions.ts for how to make one). Existing cases get theirs filled
@@ -10,7 +15,8 @@
 // question can't be found are dropped and replaced by claims
 // whose question is known. Labels and flags are never changed or removed.
 //
-//   npx tsx eval/gold/build.ts [--chat 100] [--seed 1] [--db data/factcheck.db] [--chats litmus-chats.json] [--dry-run]
+//   npx tsx eval/gold/build.ts [--chat 100] [--seed 1] [--db data/factcheck.db] [--chats litmus-chats.json]
+//                              [--all-disputes | --no-disputes] [--dry-run]
 //
 // Offline: reads local files only.
 
@@ -23,8 +29,18 @@ import type { Importance, Verdict } from "./stats";
 
 const ROOT = path.join(__dirname, "../..");
 
+/** Which voted-against verdicts to add: from users who opted in to the public stats, all, or none. */
+type DisputeScope = "contributed" | "all" | "none";
+
 function args() {
-  const a = { chat: 100, seed: 1, db: path.join(ROOT, "data/factcheck.db"), chats: null as string | null, dryRun: false };
+  const a = {
+    chat: 100,
+    seed: 1,
+    db: path.join(ROOT, "data/factcheck.db"),
+    chats: null as string | null,
+    disputes: "contributed" as DisputeScope,
+    dryRun: false,
+  };
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
     const v = argv[i + 1];
@@ -32,6 +48,8 @@ function args() {
     else if (argv[i] === "--seed") (a.seed = Number(v)), i++;
     else if (argv[i] === "--db") (a.db = path.resolve(v)), i++;
     else if (argv[i] === "--chats") (a.chats = path.resolve(v)), i++;
+    else if (argv[i] === "--all-disputes") a.disputes = "all";
+    else if (argv[i] === "--no-disputes") a.disputes = "none";
     else if (argv[i] === "--dry-run") a.dryRun = true;
     else throw new Error(`unknown argument ${argv[i]}`);
   }
@@ -125,6 +143,7 @@ function loadQuestions(dbPath: string, exportPath: string | null) {
 
 interface Row {
   id: string;
+  vote?: "agree" | "disagree" | null;
   claim: string;
   quote: string;
   strictness: GoldCase["strictness"];
@@ -190,7 +209,19 @@ function fromChats(dbPath: string, want: number, seed: number, taken: Set<string
   for (let i = 0; picked.length < want && bands.some((b) => i < b.length); i++)
     for (const b of bands) if (i < b.length && picked.length < want) picked.push(b[i]);
 
-  const cases = picked.map((r): GoldCase => ({
+  const cases = picked.map((r) => chatCase(r, sourcesOf, questionOf, askedAtOf));
+  db.close();
+  return shuffle(cases, rand); // so the review order doesn't group errors together
+}
+
+/** A chat claim as a gold case, with the app's verdict (and any vote on it) as hints. */
+function chatCase(
+  r: Row,
+  sourcesOf: Database.Statement,
+  questionOf: (claimId: string) => string,
+  askedAtOf: (claimId: string) => number | null,
+): GoldCase {
+  return {
     id: `c-${r.id}`,
     origin: "chat",
     claim: r.claim,
@@ -208,14 +239,62 @@ function fromChats(dbPath: string, want: number, seed: number, taken: Set<string
         jev: r.triage_confidence,
         verifierModel: r.verifier_model,
         sources: sourcesOf.all(r.id) as HintSource[],
+        ...(r.vote ? { vote: r.vote } : {}),
       },
     },
     label: null,
     flag: null,
-  }));
-  db.close();
-  return shuffle(cases, rand); // so the review order doesn't group errors together
+  };
 }
+
+/**
+ * Every verdict a user voted against (`claims.feedback = 'disagree'`), whether or not its question
+ * is known: a disputed verdict is worth labelling even without one. Reused copies count too, since
+ * a vote on a copy is about the verdict it copied.
+ */
+function fromDisputes(
+  dbPath: string,
+  scope: DisputeScope,
+  taken: Set<string>,
+  questionOf: (claimId: string) => string,
+  askedAtOf: (claimId: string) => number | null,
+): { cases: GoldCase[]; votedIds: Set<string> } {
+  const none = { cases: [], votedIds: new Set<string>() };
+  if (scope === "none" || !fs.existsSync(dbPath)) return none;
+  const db = new Database(dbPath, { readonly: true, fileMustExist: true });
+  try {
+    // Databases from before votes existed have no such columns.
+    const cols = (db.prepare("PRAGMA table_info(claims)").all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes("feedback")) return none;
+    const rows = db
+      .prepare(
+        `SELECT id, claim, quote, strictness, status, confidence, importance, summary, correction,
+                triage_confidence, verifier_model, feedback AS vote
+         FROM claims
+         WHERE feedback = 'disagree'
+           AND status IN ('supported','partially_supported','misleading','refuted','unverifiable')
+           ${scope === "contributed" ? "AND feedback_contributor IS NOT NULL" : ""}
+         ORDER BY feedback_at`,
+      )
+      .all() as Row[];
+    const sourcesOf = db.prepare(`SELECT url, title, quote, stance FROM sources WHERE claim_id = ?`);
+    const seen = new Set(taken);
+    const cases = rows
+      .filter((r) => {
+        const k = norm(r.claim);
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      })
+      .map((r) => chatCase(r, sourcesOf, questionOf, askedAtOf));
+    return { cases, votedIds: new Set(rows.map((r) => `c-${r.id}`)) };
+  } finally {
+    db.close();
+  }
+}
+
+/** A case that came from a disputed verdict: kept without a question. */
+const isDisputed = (c: GoldCase) => c.hints.app?.vote === "disagree";
 
 function main() {
   const a = args();
@@ -231,7 +310,7 @@ function main() {
     const t = askedAtOf(c.id.replace(/^c-/, "")) ?? c.askedAt ?? null;
     if (t !== (c.askedAt ?? null)) dated++, (c = { ...c, askedAt: t });
     if (q && q !== c.question) return c.question ? refreshed++ : filled++, [{ ...c, question: q }];
-    if (q || c.question || c.label || c.flag) return [c];
+    if (q || c.question || c.label || c.flag || isDisputed(c)) return [c];
     dropped.push(c);
     return [];
   });
@@ -242,7 +321,19 @@ function main() {
   for (const c of fromVerifierEval())
     if (!ids.has(c.id) && !texts.has(norm(c.claim))) added.push(c), texts.add(norm(c.claim));
 
-  const haveChat = existing.filter((c) => c.origin === "chat").length;
+  // Disputed verdicts first, and outside the --chat quota: they're the cases most worth labelling.
+  const disputes = fromDisputes(a.db, a.disputes, texts, questionOf, askedAtOf);
+  const disputed = disputes.cases.filter((c) => !ids.has(c.id));
+  for (const c of disputed) added.push(c), texts.add(norm(c.claim));
+  // A case already in the file whose verdict has since been voted against gets the vote as a hint.
+  let marked = 0;
+  for (let i = 0; i < existing.length; i++) {
+    const c = existing[i];
+    if (disputes.votedIds.has(c.id) && c.hints.app && !isDisputed(c))
+      (existing[i] = { ...c, hints: { ...c.hints, app: { ...c.hints.app, vote: "disagree" } } }), marked++;
+  }
+
+  const haveChat = existing.filter((c) => c.origin === "chat" && !isDisputed(c)).length;
   // Dropped claims can't come back: they have no question.
   for (const c of fromChats(a.db, Math.max(0, a.chat - haveChat), a.seed, texts, questionOf, askedAtOf))
     if (!ids.has(c.id)) added.push(c);
@@ -252,6 +343,8 @@ function main() {
   const all = existing.length + added.length;
   const done = existing.filter((c) => c.label).length;
   console.log(`${path.relative(ROOT, CASES_PATH)}: ${all} cases (${added.length} new), ${done} labelled.`);
+  if (marked) console.log(`Marked ${marked} existing cases as voted against.`);
+  if (disputed.length) console.log(`Added ${disputed.length} verdict${disputed.length === 1 ? "" : "s"} users voted against${a.disputes === "contributed" ? " (from contributors to the public stats)" : ""}.`);
   if (filled) console.log(`Filled in the question for ${filled} chat cases.`);
   if (refreshed) console.log(`Updated the question for ${refreshed} chat cases.`);
   if (dated) console.log(`Recorded when the question was asked for ${dated} chat cases.`);

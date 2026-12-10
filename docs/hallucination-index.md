@@ -42,6 +42,9 @@ litmus users choose to contribute. Users pay with their own keys; the stats are 
    contributor hash. Add the opt-in toggle. *(done)*
 2. **Agree / disagree** on margin notes, stored on the claim with the contributor hash. *(done)*
 3. **Checker accuracy** against the human-labelled gold set (`eval/gold`), published alongside.
+   *(tooling done: `eval/gold/compare.ts` scores checkers on the same labelled cases with 95%
+   intervals; `build.ts` pulls in disputed verdicts. Needs many more labels before it's worth
+   publishing.)*
 4. **Aggregation** queries and an `/api/index` endpoint (cached, with per-contributor caps).
 5. **The `/index` page.**
 6. **Benchmark mode**: a rotating set of fixed questions anyone can run against any model in one

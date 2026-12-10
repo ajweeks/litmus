@@ -38,6 +38,8 @@ export interface GoldCase {
       jev: number | null;
       verifierModel: string | null;
       sources: HintSource[];
+      /** A user's vote on this verdict in the app ("disagree": they thought the checker got it wrong). */
+      vote?: "agree" | "disagree" | null;
     };
   };
   label: Label | null;
