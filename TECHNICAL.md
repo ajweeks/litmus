@@ -15,6 +15,7 @@ Open **Settings** and paste an API key. Nothing else is needed for local use. To
 npm test                       # all tests, offline, no keys needed
 npm run typecheck
 npm run loadtest               # how many users at once one process serves (see Load testing)
+npm run backup                 # a dated, checked copy of the database (see Deploying)
 npm run build && npm start     # production
 ./start.sh                     # production behind a Cloudflare Tunnel, with sign-in (see the script's header)
 ```
@@ -209,6 +210,7 @@ test/load.ts, scripts/loadtest.ts  simulated users at scale (npm run loadtest)
 - **Floods.** The app's own limits (Load limits, above) keep one process alive; they can't stop traffic spread over many addresses. Add a rate-limiting rule for the hostname in Cloudflare (Security → WAF), for example on `/api/` and `/login`, and load-test (`npm run loadtest`) before relying on a given number of users. Raise `FACTCHECK_MAX_ACTIVE` only if the machine has the memory for it.
 - **Sign-in.** Set `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` (a captcha) and/or `ACCESS_PASSWORD`, and every page redirects to `/login` until the visitor passes them, which earns a signed, HTTP-only session cookie (two days by default). `proxy.ts` redirects, and each API route checks the session again (`lib/access.ts`). 10 failed sign-ins lock an address out for 15 minutes. Unset, the app is open. `start.sh` requires the Turnstile keys; the password is optional.
 - **Bring your own key.** Keys pass through the server on each request, so users have to trust the host. The server never pays for anyone's usage.
+- **Backups.** `npm run backup` takes a consistent copy of the database while the server runs (claims, verdicts and feedback; chats are never kept), checks it, gzips it into `BACKUP_DIR` and deletes backups older than `BACKUP_KEEP_DAYS` (42). Schedule it weekly: on WSL, a Windows scheduled task running `wsl.exe -d <distro> --cd <repo> -e bash -lc "npm run -s backup"`; elsewhere, cron. To restore, see the header of `scripts/backup.ts`.
 - **Feedback.** The Feedback form's bug reports and suggestions are stored in the database; `npm run reports` lists the newest (`-- --limit 200` for more). Set `REPORT_TO` and `SMTP_URL` (optionally `REPORT_FROM`) to also get them by email. One report a minute per sender; 300 an hour are stored and 30 an hour emailed, in total.
 - **Shared database.** `lib/db.ts` is synchronous SQLite. For a hosted multi-user database, port that file to Postgres; nothing else touches storage.
 

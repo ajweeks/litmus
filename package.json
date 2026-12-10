@@ -12,7 +12,8 @@
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "test:unit": "node --import tsx --test \"test/unit/*.test.ts\"",
     "loadtest": "node --import tsx scripts/loadtest.ts",
-    "reports": "node --import tsx scripts/reports.ts"
+    "reports": "node --import tsx scripts/reports.ts",
+    "backup": "node --import tsx scripts/backup.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
