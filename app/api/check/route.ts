@@ -1,5 +1,5 @@
 import * as db from "@/lib/db";
-import { BadRequest, isId, jsonError, parseSettings, readJson } from "@/lib/api";
+import { isId, jsonBody, jsonError, parseSettings } from "@/lib/api";
 import {
   checkContext,
   createChunker,
@@ -8,18 +8,17 @@ import {
   questionAskedAt,
   quoteKey,
   summarizeMessage,
+  triageConfig,
   userQuestions,
   verifyClaim,
 } from "@/lib/factcheck";
-import { llmFromRequest, MissingKeyError } from "@/lib/llm";
+import { llmFromRequest } from "@/lib/llm";
 import { isMainModel } from "@/lib/models";
 import { ndjsonResponse } from "@/lib/ndjson";
-import { holdChat, parseChat, releaseChat } from "@/lib/session";
-import { triageProvider } from "@/lib/triage";
+import { beginChatWork, parseChat } from "@/lib/session";
 import type { Claim } from "@/lib/types";
 import { hasAccess, unauthorized } from "@/lib/access";
 import { runStoppable } from "@/lib/stop";
-import { startWork } from "@/lib/rateLimit";
 import { contributorOf, effectiveSettings } from "@/lib/contribute";
 
 export const runtime = "nodejs";
@@ -35,13 +34,8 @@ export const maxDuration = 300;
  */
 export async function POST(req: Request) {
   if (!hasAccess(req)) return unauthorized();
-  let body: Record<string, unknown>;
-  try {
-    body = await readJson(req);
-  } catch (err) {
-    if (err instanceof BadRequest) return jsonError(err.message, err.status);
-    throw err;
-  }
+  const body = await jsonBody(req);
+  if (body instanceof Response) return body;
   const parsed = parseSettings(body.settings, { needMain: false });
   if (!parsed) return jsonError("Invalid settings.");
   const settings = effectiveSettings(parsed);
@@ -51,20 +45,10 @@ export async function POST(req: Request) {
   if (!payload || !target) return jsonError("Invalid chat.");
 
   const llm = llmFromRequest(req);
-  try {
-    llm.require(settings.checkerModel);
-  } catch (err) {
-    if (err instanceof MissingKeyError) return jsonError(err.message, 401);
-    throw err;
-  }
-  const slot = startWork(req);
-  if (slot instanceof Response) return slot;
-  try {
-    holdChat(payload);
-  } catch (err) {
-    slot.release();
-    throw err;
-  }
+  const missing = llm.missingKey(settings.checkerModel);
+  if (missing) return jsonError(missing, 401);
+  const held = beginChatWork(req, payload);
+  if (held instanceof Response) return held;
 
   const chatId = payload.chat.id;
   const messageId = target.id;
@@ -104,12 +88,7 @@ export async function POST(req: Request) {
           llm,
           model: settings.checkerModel,
           strictness: settings.strictness,
-          triage: {
-            model: settings.triageModel,
-            threshold: settings.triageThreshold,
-            auditRate: settings.auditRate,
-            key: llm.keys[triageProvider(settings.triageModel)] ?? null,
-          },
+          triage: triageConfig(llm, settings),
           chatId,
           messageId,
           // The browser's copy of the chat says which model answered: keep it only if it names a real one.
@@ -135,9 +114,6 @@ export async function POST(req: Request) {
       const done = db.getMessage(messageId);
       if (done) send({ type: "summary", message: done });
     }),
-    () => {
-      releaseChat(chatId);
-      slot.release();
-    },
+    held.release,
   );
 }

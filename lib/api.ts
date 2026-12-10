@@ -57,6 +57,16 @@ export async function readJson(req: Request, maxBytes = LIMITS.bodyBytes): Promi
   return parsed as Record<string, unknown>;
 }
 
+/** The request's JSON body (see readJson), or the 4xx response that refuses it. */
+export async function jsonBody(req: Request, maxBytes?: number): Promise<Record<string, unknown> | Response> {
+  try {
+    return await readJson(req, maxBytes);
+  } catch (err) {
+    if (err instanceof BadRequest) return jsonError(err.message, err.status);
+    throw err;
+  }
+}
+
 function concat(chunks: Uint8Array[], size: number): Uint8Array {
   if (chunks.length === 1) return chunks[0];
   const out = new Uint8Array(size);

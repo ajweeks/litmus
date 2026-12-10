@@ -16,7 +16,7 @@ import { verifyQuote } from "./sources";
 import { stopOptions } from "./stop";
 import { locate } from "./text";
 import { triageClaim, triageProvider } from "./triage";
-import type { ChatMessage, Claim, Importance, Strictness } from "./types";
+import type { ChatMessage, Claim, Importance, Settings, Strictness } from "./types";
 import { isNotableProblem, isReusable, VOLATILITY_TTL_MS } from "./types";
 
 /** Calls take an Llm; the evals pass a bare Anthropic client instead. Prompts default to litmus's own. */
@@ -545,6 +545,11 @@ export interface TriageConfig {
   auditRate: number;
   /** Key for the triage model's service (OpenRouter or TypeSafe). */
   key: string | null;
+}
+
+/** Triage as the user's settings ask for it, with the key the request brought for its service. */
+export function triageConfig(llm: Llm, s: Pick<Settings, "triageModel" | "triageThreshold" | "auditRate">): TriageConfig {
+  return { model: s.triageModel, threshold: s.triageThreshold, auditRate: s.auditRate, key: llm.keys[triageProvider(s.triageModel)] ?? null };
 }
 
 /**

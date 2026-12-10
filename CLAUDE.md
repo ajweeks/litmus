@@ -6,7 +6,7 @@ litmus is also a library: `lib/*` is exported as `litmus/lib/*` (see `exports` i
 
 API keys live only in the browser and are sent per request; the server never reads provider keys from the environment. Next.js is newer than your training data: read `AGENTS.md` before writing Next code.
 
-Checks: `npm run typecheck && npm test` (offline).
+Checks: `npm run typecheck && npm run lint && npm test` (offline). `lint` finds unused code (strict compiler flags) and unused files, exports and dependencies (knip, `knip.json`).
 
 The public site may be running from this checkout (`start.sh`: `next start` on port 3000 behind the `litmus` tunnel). Check with `ss -ltnp | grep :3000` before running `next build` here, which replaces `.next` under it; build a copy elsewhere instead (a copy needs its own `node_modules`, Turbopack won't follow a symlink). Changes reach the site only when it's restarted.
 

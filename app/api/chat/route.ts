@@ -1,18 +1,25 @@
 import * as db from "@/lib/db";
-import { BadRequest, jsonError, parseSettings, readJson } from "@/lib/api";
+import { jsonBody, jsonError, parseSettings } from "@/lib/api";
 import { LIMITS } from "@/lib/config";
-import { createChunker, createPipeline, focusQuestion, questionAskedAt, summarizeMessage, titleChat, userQuestions } from "@/lib/factcheck";
-import { describeError, llmFromRequest, MissingKeyError, streamReply, toTurns } from "@/lib/llm";
+import {
+  createChunker,
+  createPipeline,
+  focusQuestion,
+  questionAskedAt,
+  summarizeMessage,
+  titleChat,
+  triageConfig,
+  userQuestions,
+} from "@/lib/factcheck";
+import { describeError, llmFromRequest, streamReply, toTurns } from "@/lib/llm";
 import { modelLabel } from "@/lib/models";
 import { ndjsonResponse } from "@/lib/ndjson";
-import { holdChat, parseChat, releaseChat } from "@/lib/session";
-import { triageProvider } from "@/lib/triage";
+import { beginChatWork, parseChat } from "@/lib/session";
 import { correctionsNote } from "@/lib/prompts";
 import type { Turn } from "@/lib/llm";
 import type { ChatMessage, ToolActivity } from "@/lib/types";
 import { hasAccess, unauthorized } from "@/lib/access";
 import { runStoppable } from "@/lib/stop";
-import { startWork } from "@/lib/rateLimit";
 import { contributorOf, effectiveSettings } from "@/lib/contribute";
 
 export const runtime = "nodejs";
@@ -35,13 +42,8 @@ const DECLINED = "_The model declined to answer this request._";
  */
 export async function POST(req: Request) {
   if (!hasAccess(req)) return unauthorized();
-  let body: Record<string, unknown>;
-  try {
-    body = await readJson(req);
-  } catch (err) {
-    if (err instanceof BadRequest) return jsonError(err.message, err.status);
-    throw err;
-  }
+  const body = await jsonBody(req);
+  if (body instanceof Response) return body;
   const parsed = parseSettings(body.settings, { needMain: true });
   if (!parsed) return jsonError("Invalid settings.");
   const settings = effectiveSettings(parsed);
@@ -49,13 +51,8 @@ export async function POST(req: Request) {
 
   // Both models' providers need a key before anything is saved.
   const llm = llmFromRequest(req);
-  try {
-    llm.require(settings.mainModel);
-    llm.require(settings.checkerModel);
-  } catch (err) {
-    if (err instanceof MissingKeyError) return jsonError(err.message, 401);
-    throw err;
-  }
+  const missing = llm.missingKey(settings.mainModel, settings.checkerModel);
+  if (missing) return jsonError(missing, 401);
 
   const correctionRequest = body.correctionRequest === true;
   if (!correctionRequest && typeof body.content !== "string") return jsonError("Empty message.");
@@ -67,19 +64,9 @@ export async function POST(req: Request) {
   if (!payload) return jsonError("Invalid chat.");
   const chat = payload.chat;
 
-  const slot = startWork(req);
-  if (slot instanceof Response) return slot;
-  try {
-    holdChat(payload);
-  } catch (err) {
-    slot.release();
-    throw err;
-  }
-  // Both are held until the stream ends. Anything that fails before the stream starts releases them here.
-  const done = () => {
-    releaseChat(chat.id);
-    slot.release();
-  };
+  const held = beginChatWork(req, payload);
+  if (held instanceof Response) return held;
+  // Held until the stream ends. Anything that fails before the stream starts releases it here.
   let userMessage: ChatMessage, systemMessage: ChatMessage | null, assistant: ChatMessage, pendingIds: string[], history: Turn[];
   /** The user's own messages so far, this one included (a correction request isn't one). */
   let questions: string[];
@@ -121,7 +108,7 @@ export async function POST(req: Request) {
     askedAt = questionAskedAt(stored);
     assistant = db.addMessage({ chatId: chat.id, role: "assistant", content: "", kind: "normal", model: settings.mainModel });
   } catch (err) {
-    done();
+    held.release();
     throw err;
   }
 
@@ -147,12 +134,7 @@ export async function POST(req: Request) {
         llm,
         model: settings.checkerModel,
         strictness: settings.strictness,
-        triage: {
-          model: settings.triageModel,
-          threshold: settings.triageThreshold,
-          auditRate: settings.auditRate,
-          key: llm.keys[triageProvider(settings.triageModel)] ?? null,
-        },
+        triage: triageConfig(llm, settings),
         chatId: chat.id,
         messageId: assistant.id,
         answerModel: settings.mainModel,
@@ -242,6 +224,6 @@ export async function POST(req: Request) {
         if (done) send({ type: "summary", message: done });
       }
     }),
-    done,
+    held.release,
   );
 }

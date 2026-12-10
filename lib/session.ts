@@ -8,6 +8,7 @@
 import { isId } from "./api";
 import { LIMITS } from "./config";
 import * as db from "./db";
+import { startWork, type WorkSlot } from "./rateLimit";
 import type { ChatMessage, ChatSummary } from "./types";
 
 export interface ChatPayload {
@@ -72,6 +73,31 @@ export function releaseChat(id: string) {
     holds.delete(id);
     db.deleteChat(id);
   }
+}
+
+/**
+ * Start a request that runs work on a chat: reserve a work slot (lib/rateLimit.ts) and hold the
+ * chat, or get the response that refuses the slot. `release` gives both back; call it however the
+ * request ends.
+ */
+export function beginChatWork(req: Request, p: ChatPayload): WorkSlot | Response {
+  const slot = startWork(req);
+  if (slot instanceof Response) return slot;
+  try {
+    holdChat(p);
+  } catch (err) {
+    slot.release();
+    throw err;
+  }
+  let released = false;
+  return {
+    release: () => {
+      if (released) return;
+      released = true;
+      releaseChat(p.chat.id);
+      slot.release();
+    },
+  };
 }
 
 /** How many requests currently hold a chat (for tests and diagnostics). */

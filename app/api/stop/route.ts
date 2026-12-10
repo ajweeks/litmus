@@ -1,4 +1,4 @@
-import { BadRequest, isId, jsonError, readJson } from "@/lib/api";
+import { isId, jsonBody, jsonError } from "@/lib/api";
 import { hasAccess, unauthorized } from "@/lib/access";
 import { stopChats } from "@/lib/stop";
 
@@ -17,13 +17,8 @@ const MAX_CHATS = 50;
  */
 export async function POST(req: Request) {
   if (!hasAccess(req)) return unauthorized();
-  let body: Record<string, unknown>;
-  try {
-    body = await readJson(req);
-  } catch (err) {
-    if (err instanceof BadRequest) return jsonError(err.message, err.status);
-    throw err;
-  }
+  const body = await jsonBody(req);
+  if (body instanceof Response) return body;
   const ids = body.chatIds;
   if (!Array.isArray(ids) || ids.length > MAX_CHATS || !ids.every(isId)) return jsonError("Invalid chat ids.");
   return Response.json({ stopped: stopChats(ids) }, { headers: { "Cache-Control": "no-store" } });

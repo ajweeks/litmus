@@ -1,13 +1,12 @@
 import * as db from "@/lib/db";
-import { BadRequest, chatParam, isId, isImportance, jsonError, readJson } from "@/lib/api";
+import { chatParam, isId, isImportance, jsonBody, jsonError } from "@/lib/api";
 import { checkContext, focusQuestion, questionAskedAt, summarizeMessage, userQuestions, verifyClaim } from "@/lib/factcheck";
-import { describeError, llmFromRequest, MissingKeyError } from "@/lib/llm";
-import { holdChat, parseChat, releaseChat } from "@/lib/session";
+import { describeError, llmFromRequest } from "@/lib/llm";
+import { beginChatWork, parseChat } from "@/lib/session";
 import { isCheckerModel } from "@/lib/models";
 import { DEFAULT_SETTINGS } from "@/lib/types";
 import { hasAccess, unauthorized } from "@/lib/access";
 import { runStoppable } from "@/lib/stop";
-import { startWork } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,13 +26,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 /** Re-verify one claim from scratch, e.g. after changing the checker model or prompts. */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   if (!hasAccess(req)) return unauthorized();
-  let body: Record<string, unknown>;
-  try {
-    body = await readJson(req);
-  } catch (err) {
-    if (err instanceof BadRequest) return jsonError(err.message, err.status);
-    throw err;
-  }
+  const body = await jsonBody(req);
+  if (body instanceof Response) return body;
   // The browser sends the chat too: it proves the claim is the caller's, gives the verifier
   // context, and the summary is stored on its message.
   const payload = parseChat(body);
@@ -47,20 +41,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!isCheckerModel(model)) return jsonError("Invalid settings.");
 
   const llm = llmFromRequest(req);
-  try {
-    llm.require(model);
-  } catch (err) {
-    if (err instanceof MissingKeyError) return jsonError(err.message, 401);
-    throw err;
-  }
-  const slot = startWork(req);
-  if (slot instanceof Response) return slot;
-  try {
-    holdChat(payload);
-  } catch (err) {
-    slot.release();
-    throw err;
-  }
+  const missing = llm.missingKey(model);
+  if (missing) return jsonError(missing, 401);
+  const held = beginChatWork(req, payload);
+  if (held instanceof Response) return held;
   try {
     const message = db.getMessage(claim.messageId);
     const result = await runStoppable(payload.chat.id, async () => {
@@ -79,7 +63,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   } catch (err) {
     return jsonError(describeError(err), 502);
   } finally {
-    releaseChat(payload.chat.id);
-    slot.release();
+    held.release();
   }
 }

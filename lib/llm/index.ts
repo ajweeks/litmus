@@ -48,11 +48,18 @@ export class Llm {
 
   /** The key for this model's provider; throws if there isn't one. */
   require(model: string): string {
-    const provider = providerOf(model);
-    const key = this.keys[provider];
-    if (!key && !(provider === "anthropic" && this.client))
-      throw new MissingKeyError(`No ${PROVIDERS[provider].label} API key. Add one in Settings.`);
-    return key ?? "";
+    const missing = this.missingKey(model);
+    if (missing) throw new MissingKeyError(missing);
+    return this.keys[providerOf(model)] ?? "";
+  }
+
+  /** What to tell the user if any of these models' providers has no key, else null. */
+  missingKey(...models: string[]): string | null {
+    for (const model of models) {
+      const provider = providerOf(model);
+      if (!this.keys[provider] && !(provider === "anthropic" && this.client)) return `No ${PROVIDERS[provider].label} API key. Add one in Settings.`;
+    }
+    return null;
   }
 
   anthropic(): Anthropic {

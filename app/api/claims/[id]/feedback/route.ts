@@ -1,5 +1,5 @@
 import * as db from "@/lib/db";
-import { BadRequest, isId, jsonError, readJson } from "@/lib/api";
+import { isId, jsonBody, jsonError } from "@/lib/api";
 import { contributorOf } from "@/lib/contribute";
 import { FINAL_STATUSES } from "@/lib/types";
 import { hasAccess, unauthorized } from "@/lib/access";
@@ -17,13 +17,8 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   if (!hasAccess(req)) return unauthorized();
-  let body: Record<string, unknown>;
-  try {
-    body = await readJson(req, 4096);
-  } catch (err) {
-    if (err instanceof BadRequest) return jsonError(err.message, err.status);
-    throw err;
-  }
+  const body = await jsonBody(req, 4096);
+  if (body instanceof Response) return body;
   const { id } = await ctx.params;
   const claim = isId(id) ? db.getClaim(id) : null;
   if (!claim || !isId(body.chatId) || claim.chatId !== body.chatId) return jsonError("Not found", 404);

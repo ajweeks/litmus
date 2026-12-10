@@ -14,6 +14,7 @@ Open **Settings** and paste an API key. Nothing else is needed for local use. To
 ```bash
 npm test                       # all tests, offline, no keys needed
 npm run typecheck
+npm run lint                   # unused code, files, exports and dependencies
 npm run loadtest               # how many users at once one process serves (see Load testing)
 npm run backup                 # a dated, checked copy of the database (see Deploying)
 npm run build && npm start     # production

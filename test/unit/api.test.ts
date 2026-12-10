@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { BadRequest, clientAddress, isId, parseSettings, readJson } from "../../lib/api";
+import { BadRequest, clientAddress, isId, jsonBody, parseSettings, readJson } from "../../lib/api";
+import { Llm } from "../../lib/llm";
 import { DEFAULT_SETTINGS } from "../../lib/types";
 
 const req = (body: string, headers: Record<string, string> = {}) =>
@@ -92,5 +93,26 @@ describe("clientAddress", () => {
       assert.equal(from({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" }), "203.0.113.9");
       assert.equal(from({}), "unknown");
     });
+  });
+});
+
+describe("jsonBody", () => {
+  it("gives the body, or the 4xx response refusing it", async () => {
+    assert.deepEqual(await jsonBody(req('{"a":1}')), { a: 1 });
+    const refused = await jsonBody(req("x".repeat(20)), 10);
+    assert.ok(refused instanceof Response);
+    assert.equal(refused.status, 413);
+    const broken = await jsonBody(req("{oops"));
+    assert.ok(broken instanceof Response);
+    assert.equal(broken.status, 400);
+  });
+});
+
+describe("Llm.missingKey", () => {
+  it("names the first provider without a key, or nothing", () => {
+    const llm = new Llm({ anthropic: "sk-ant-x" });
+    assert.equal(llm.missingKey("claude-opus-5-5", "claude-haiku-5-5"), null);
+    assert.match(llm.missingKey("claude-haiku-5-5", "gpt-6-luna") ?? "", /No OpenAI API key/);
+    assert.throws(() => llm.require("gpt-6-luna"), /No OpenAI API key/);
   });
 });

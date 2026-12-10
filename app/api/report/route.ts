@@ -1,7 +1,8 @@
 import nodemailer from "nodemailer";
-import { BadRequest, clientAddress, jsonError, readJson } from "@/lib/api";
+import { jsonBody, jsonError } from "@/lib/api";
 import { hasAccess, unauthorized } from "@/lib/access";
 import { addReport, type Report, type ReportKind } from "@/lib/db";
+import { networkKey, RateLimiter } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,27 +12,15 @@ export const dynamic = "force-dynamic";
 // never reaches the browser) and SMTP_URL (e.g. smtps://user:password@smtp.example.com:465) are set;
 // REPORT_FROM is the sender (default: the SMTP user).
 const MAX_CHARS = 2000;
-const PER_SENDER_MS = 60_000;
 /** Ceilings across everyone, so a flood from many addresses can't fill the database or the inbox. */
 const STORED_PER_HOUR = 300;
 const EMAILED_PER_HOUR = 30;
-/** Senders remembered at once; the oldest are forgotten first. */
-const MAX_SENDERS = 10_000;
 const KINDS: ReportKind[] = ["bug", "suggestion"];
 
-const lastBySender = new Map<string, number>();
+/** One report a minute from each network. */
+const perSender = new RateLimiter(1);
 const stored: number[] = [];
 const emailed: number[] = [];
-
-/** Drop senders whose cooldown has passed, so a flood of spoofed addresses can't grow the map forever. */
-function pruneSenders(now: number) {
-  for (const [sender, at] of lastBySender) if (now - at >= PER_SENDER_MS) lastBySender.delete(sender);
-  while (lastBySender.size >= MAX_SENDERS) {
-    const oldest = lastBySender.keys().next().value;
-    if (oldest === undefined) break;
-    lastBySender.delete(oldest);
-  }
-}
 
 /** Whether another event fits in the last hour's ceiling; counts it if so. */
 function withinHourly(times: number[], ceiling: number, now: number): boolean {
@@ -43,13 +32,8 @@ function withinHourly(times: number[], ceiling: number, now: number): boolean {
 
 export async function POST(req: Request) {
   if (!hasAccess(req)) return unauthorized();
-  let body: Record<string, unknown>;
-  try {
-    body = await readJson(req, 64 * 1024);
-  } catch (err) {
-    if (err instanceof BadRequest) return jsonError(err.message, err.status);
-    throw err;
-  }
+  const body = await jsonBody(req, 64 * 1024);
+  if (body instanceof Response) return body;
   const kind = body.kind === undefined ? "bug" : (body.kind as ReportKind);
   const message = typeof body.message === "string" ? body.message.trim() : "";
   const email = typeof body.email === "string" ? body.email.trim() : "";
@@ -60,14 +44,10 @@ export async function POST(req: Request) {
     return jsonError("That email address doesn't look right.");
 
   const now = Date.now();
-  // Only meaningful behind a trusted proxy (TRUST_PROXY=1); the hourly ceilings cover the rest.
-  const sender = clientAddress(req);
-  pruneSenders(now);
-  const last = lastBySender.get(sender) ?? 0;
-  if (now - last < PER_SENDER_MS)
-    return jsonError(`You can send one report a minute. Try again in ${Math.ceil((PER_SENDER_MS - (now - last)) / 1000)}s.`, 429);
+  // Without a trusted proxy (TRUST_PROXY=1) there's no sender address, so this is one a minute in all.
+  const wait = perSender.take(networkKey(req) ?? "unknown", now);
+  if (wait) return jsonError(`You can send one report a minute. Try again in ${wait}s.`, 429);
   if (!withinHourly(stored, STORED_PER_HOUR, now)) return jsonError("Too many reports right now. Try again later.", 429);
-  lastBySender.set(sender, now);
 
   const report = addReport({
     kind,
