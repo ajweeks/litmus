@@ -4,12 +4,12 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ChatSummary, Claim, ClaimCategory, ClaimStatus, Importance } from "@/lib/types";
-import { isReusable } from "@/lib/types";
+import { isReusable, restsOnAnswerSources } from "@/lib/types";
 import { Bold } from "@/components/Bold";
 import * as store from "@/lib/chatStore";
 import { fuzzyMatcher } from "@/lib/fuzzy";
-import { STATUS, formatCost, hostname, statusInfo } from "@/components/status";
-import { isSameSitePath, withTextFragment } from "@/lib/links";
+import { SAME_SOURCE, STATUS, formatCost, hostname, statusInfo } from "@/components/status";
+import { isHttpUrl, isSameSitePath, withTextFragment } from "@/lib/links";
 
 interface Filters {
   q: string;
@@ -52,7 +52,7 @@ function freshness(c: Claim): { label: string; title: string } {
   const until = c.expiresAt === null ? "doesn't expire" : `fresh until ${new Date(c.expiresAt).toLocaleDateString()}`;
   return {
     label: c.volatility ?? "–",
-    title: `${until}${isReusable(c) ? "; reusable" : "; not reusable (low confidence, no retrieved source, or not final)"}`,
+    title: `${until}${isReusable(c) ? "; reusable" : "; not reusable (low confidence, no retrieved source, only the answer's own source, or not final)"}`,
   };
 }
 
@@ -243,7 +243,7 @@ export default function ClaimsPage() {
       ) : (
         <>
           <p className="dbstats">
-            {shown.length} of {claims.length} claims · {total.tokens.toLocaleString()} tokens · ~{formatCost(total.cost)}
+            {shown.length} of {claims.length} claims, {total.tokens.toLocaleString()} tokens, ~{formatCost(total.cost)}
           </p>
           {shown.length === 0 ? (
             <p className="muted">{claims.length ? "No claims match these filters." : "No claims yet."}</p>
@@ -310,6 +310,8 @@ function ClaimDetail({
   chatTitle?: string;
   onPick: (id: string) => void;
 }) {
+  // Claims saved in this browser before 0.3.0 don't have this.
+  const answerSources = c.answerSources ?? [];
   return (
     <div className="cdetail">
       {c.correction && (
@@ -318,6 +320,7 @@ function ClaimDetail({
         </p>
       )}
       <p className="cdetail__quote">&ldquo;{c.quote}&rdquo;</p>
+      {restsOnAnswerSources(c) && <p className="warn small">{SAME_SOURCE}</p>}
       {c.sources.length > 0 && (
         <ul className="sources">
           {c.sources.map((s) => (
@@ -325,11 +328,26 @@ function ClaimDetail({
               <a href={withTextFragment(s.url, s.quote)} target="_blank" rel="noreferrer noopener" title={s.title}>
                 {hostname(s.url)}
               </a>
-              {!s.retrieved && <span className="warn"> · not from search</span>}
+              {!s.retrieved && <span className="warn"> (not from search)</span>}
+              {s.citedByAnswer && <span className="muted"> (the answer&rsquo;s own source)</span>}
               {s.quote && <blockquote>{s.quote}</blockquote>}
             </li>
           ))}
         </ul>
+      )}
+      {answerSources.length > 0 && (
+        <details>
+          <summary className="muted small">The answer&rsquo;s sources ({answerSources.length})</summary>
+          <ul className="sources">
+            {answerSources.map((url) => (
+              <li key={url} className="source">
+                <a href={isHttpUrl(url) ? url : "#"} target="_blank" rel="noreferrer noopener" title={url}>
+                  {hostname(url)}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {/* Related claims from other people's chats are in the shared cache but not shown here. */}
       {c.relatedIds.some((id) => byId.has(id)) && (
@@ -360,8 +378,8 @@ function ClaimDetail({
           new Date(c.createdAt).toLocaleString(),
         ]
           .filter(Boolean)
-          .join(" · ")}
-        {" · "}
+          .join(", ")}
+        {", "}
         <Link href={`/?c=${c.chatId}`}>{(chatTitle ?? "open chat").slice(0, 40)}</Link>
       </p>
       <details>

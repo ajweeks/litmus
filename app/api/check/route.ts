@@ -12,6 +12,7 @@ import {
   userQuestions,
   verifyClaim,
 } from "@/lib/factcheck";
+import { answerSources } from "@/lib/links";
 import { llmFromRequest } from "@/lib/llm";
 import { isMainModel } from "@/lib/models";
 import { ndjsonResponse } from "@/lib/ndjson";
@@ -58,6 +59,8 @@ export async function POST(req: Request) {
   const questions = userQuestions(asked);
   const askedAt = questionAskedAt(asked);
   const question = questions[questions.length - 1] ?? "";
+  // The pages the answer relied on, as the chat recorded them, plus any it links to.
+  const sources = answerSources({ cited: target.cited, content: text });
 
   return ndjsonResponse(
     ({ send, reportOnce }) => runStoppable(chatId, async () => {
@@ -75,7 +78,7 @@ export async function POST(req: Request) {
       for (const c of failed) {
         send({ type: "claim", claim: { ...c, status: "verifying", error: null } });
         work.push(
-          verifyClaim({ llm, model: settings.checkerModel, claim: c, context, force: true }).then((done: Claim) => {
+          verifyClaim({ llm, model: settings.checkerModel, claim: c, context, force: true, answerSources: sources }).then((done: Claim) => {
             send({ type: "claim", claim: done });
             if (done.status === "error" && done.error) report(`Couldn't check a claim. ${done.error}`);
           }),
@@ -93,6 +96,7 @@ export async function POST(req: Request) {
           messageId,
           // The browser's copy of the chat says which model answered: keep it only if it names a real one.
           answerModel: target.model && isMainModel(target.model) ? target.model : null,
+          answerSources: () => sources,
           contributor,
           userQuestion: question,
           askedAt,

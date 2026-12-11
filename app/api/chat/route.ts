@@ -12,6 +12,7 @@ import {
   userQuestions,
 } from "@/lib/factcheck";
 import { describeError, llmFromRequest, streamReply, toTurns } from "@/lib/llm";
+import { answerSources } from "@/lib/links";
 import { modelLabel } from "@/lib/models";
 import { ndjsonResponse } from "@/lib/ndjson";
 import { beginChatWork, parseChat } from "@/lib/session";
@@ -130,9 +131,17 @@ export async function POST(req: Request) {
       const question = questions[questions.length - 1] ?? content;
       const focus = focusQuestion({ llm, model: settings.checkerModel, messageId: assistant.id, questions });
 
+      // The reply so far, and the pages it has relied on: the checker looks for confirmation elsewhere.
+      let text = "";
+      let activity: ToolActivity[] = [];
+      const cited = new Set<string>();
+      const sourcesSoFar = () =>
+        answerSources({ cited, fetched: activity.filter((a) => a.kind === "fetch").map((a) => a.label), content: text });
+
       const pipeline = createPipeline({
         llm,
         model: settings.checkerModel,
+        answerSources: sourcesSoFar,
         strictness: settings.strictness,
         triage: triageConfig(llm, settings),
         chatId: chat.id,
@@ -149,11 +158,9 @@ export async function POST(req: Request) {
       const chunker = createChunker();
 
       // 2. Stream the main model's reply, handing finished passages to the fact-checker as they arrive.
-      let text = "";
       let thinking = "";
       let thinkingStart: number | null = null;
       let thinkingMs: number | null = null;
-      let activity: ToolActivity[] = [];
       let failed = false;
       /** The model that actually answered, when the provider reports a different one than was asked for. */
       let answeredBy: string | null = null;
@@ -173,6 +180,7 @@ export async function POST(req: Request) {
             activity = items;
             send({ type: "activity", items });
           },
+          onCitation: (url) => cited.add(url),
           onText: (delta) => {
             if (thinkingStart !== null && thinkingMs === null) thinkingMs = Date.now() - thinkingStart;
             text += delta;
@@ -199,6 +207,8 @@ export async function POST(req: Request) {
         db.updateMessageContent(assistant.id, text);
         if (thinking) db.setThinking(assistant.id, thinking, thinkingMs);
         if (activity.length) db.setActivity(assistant.id, activity);
+        const sources = sourcesSoFar();
+        if (sources.length) db.setCited(assistant.id, sources);
         send({ type: "message_done", message: db.getMessage(assistant.id) ?? { ...assistant, content: text } });
         // A refusal placeholder has nothing to check.
         const range = text === DECLINED ? null : chunker.rest(text);

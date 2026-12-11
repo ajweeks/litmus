@@ -26,7 +26,7 @@ import {
 } from "@/lib/client";
 import type { KeyStatus } from "@/lib/llm/types";
 import type { ApiKeys, Provider } from "@/lib/providers";
-import { PROVIDER_IDS, PROVIDERS, enabledKeys } from "@/lib/providers";
+import { article, PROVIDER_IDS, PROVIDERS, enabledKeys } from "@/lib/providers";
 import type { ChatDetail, ChatMessage, Claim, Feedback, Settings, StreamEvent } from "@/lib/types";
 import { DEFAULT_SETTINGS } from "@/lib/types";
 import { MessageView } from "./MessageView";
@@ -38,6 +38,7 @@ import { MODELS, OPENROUTER_PREFIX, openRouterSlug, providerOf } from "@/lib/mod
 import { SettingsDialog, type SettingsPage } from "./SettingsDialog";
 import { Welcome, pickGreeting } from "./Welcome";
 import { isPending } from "./status";
+import { useEscape } from "./useEscape";
 
 const NO_MESSAGES: ChatMessage[] = [];
 const SIDEBAR_DEFAULT = 236;
@@ -582,6 +583,10 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
     el.scrollTop = el.scrollHeight;
   }, [messages, busy]);
 
+  // Escape closes the phone sidebar, or else an opened margin note (dialogs on top take it first).
+  useEscape(() => setSidebarOpen(false), sidebarOpen);
+  useEscape(() => setActiveClaimId(null), !!activeClaimId);
+
   // A click anywhere but a note or a highlight deselects the claim. (Those toggle it themselves;
   // React has handled the click by the time it reaches the document.)
   useEffect(() => {
@@ -694,13 +699,18 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
               Sign out
             </button>
           )}
+          {process.env.LITMUS_VERSION && (
+            <span className="sidebar__version" title="The version of litmus you're using">
+              v{process.env.LITMUS_VERSION}
+            </span>
+          )}
         </div>
         <div
           className="sidebar__resize"
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize sidebar (drag to the left edge to hide it)"
-          title="Drag to resize · double-click to hide"
+          title="Drag to resize, double-click to hide"
           onPointerDown={startResize}
           onDoubleClick={hideSidebar}
         />
@@ -789,7 +799,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
           {keysLoaded && !hasKeys && !empty && (
             <div className="notice">
               <button className="link" onClick={() => setShowSettings({})}>
-                {Object.keys(keys).length ? `Add or switch on a ${PROVIDERS[missing].label} key` : "Add an API key"}
+                {Object.keys(keys).length ? `Add or switch on ${article(PROVIDERS[missing].label)} ${PROVIDERS[missing].label} key` : "Add an API key"}
               </button>{" "}
               {Object.keys(keys).length ? `for ${modelLabel(missingModel)}, or pick another model.` : "to start."}
             </div>

@@ -8,7 +8,7 @@ import * as db from "./db";
 import { estimateCost, inputTokens, webSearchTool } from "./anthropic";
 import { LIMITS, sharedVerdicts } from "./config";
 import { UserError } from "./errors";
-import { isHttpUrl, stripTracking } from "./links";
+import { isHttpUrl, sourceKey, stripTracking } from "./links";
 import { complete, describeError, generateText, Llm, research } from "./llm";
 import { providerOf } from "./models";
 import { TITLE_SYSTEM, withPrompts, type PromptSet } from "./prompts";
@@ -198,7 +198,8 @@ export function reusableVerdict(claim: Claim): Claim | null {
   return prior;
 }
 
-function copyVerdict(claim: Claim, prior: Claim): Claim {
+function copyVerdict(claim: Claim, prior: Claim, answerSources?: string[]): Claim {
+  const keys = new Set((answerSources ?? []).map(sourceKey));
   db.saveVerdict(claim.id, {
     status: prior.status,
     confidence: prior.confidence,
@@ -213,7 +214,9 @@ function copyVerdict(claim: Claim, prior: Claim): Claim {
     searchCount: 0,
     costUsd: 0,
     reusedFrom: prior.id,
-    sources: prior.sources,
+    // Whether a source is one this answer relied on depends on this answer, not the earlier one.
+    sources: prior.sources.map((src) => ({ ...src, citedByAnswer: keys.has(sourceKey(src.url)) })),
+    answerSources,
   });
   return db.getClaim(claim.id)!;
 }
@@ -301,11 +304,13 @@ export interface VerifyArgs extends WithLlm {
   log?: Anthropic.Message[];
   /** Restrict web search to these domains (apps with a list of trusted sources). */
   allowedDomains?: string[];
+  /** Pages the answer relied on: the checker looks for confirmation elsewhere (see `verifyText`). */
+  answerSources?: string[];
 }
 
 export interface VerifiedText {
   verdict: VerdictInput;
-  sources: (VerdictInput["sources"][number] & { retrieved: boolean })[];
+  sources: (VerdictInput["sources"][number] & { retrieved: boolean; citedByAnswer: boolean })[];
   inputTokens: number;
   outputTokens: number;
   searches: number;
@@ -322,6 +327,12 @@ export interface VerifyTextArgs extends WithLlm {
   strictness?: Strictness;
   maxSearches?: number;
   allowedDomains?: string[];
+  /**
+   * Pages the answer being checked relied on (cited, read or linked). The verifier is asked to
+   * confirm the claim from other pages, falling back on these only when nothing else bears on it,
+   * and each source it cites is marked `citedByAnswer` when it is one of them.
+   */
+  answerSources?: string[];
   log?: Anthropic.Message[];
 }
 
@@ -336,6 +347,9 @@ export async function verifyText(args: VerifyTextArgs): Promise<VerifiedText> {
   const strictness = args.strictness ?? "facts";
   const today = new Date().toISOString().slice(0, 10);
   const maxSearches = args.maxSearches ?? (strictness === "facts" ? 3 : 5);
+  const answerSources = args.answerSources ?? [];
+  const answerKeys = new Set(answerSources.map(sourceKey));
+  const userPrompt = P.verifierUser(args.claim, args.quote, args.context, answerSources);
   const retrievedUrls = new Set<string>();
   /** Verbatim page text the search API attached to the model's citations, by URL. */
   const citedText = new Map<string, string[]>();
@@ -352,7 +366,7 @@ export async function verifyText(args: VerifyTextArgs): Promise<VerifiedText> {
     const found = await research(llm, {
       model,
       system: P.verifierSystem(strictness, today, "notes"),
-      user: P.verifierUser(args.claim, args.quote, args.context),
+      user: userPrompt,
       maxSearches,
       allowedDomains: args.allowedDomains,
     });
@@ -373,7 +387,7 @@ export async function verifyText(args: VerifyTextArgs): Promise<VerifiedText> {
     if (!found.text.trim() || record.refused) throw new UserError("The verifier model declined to check this claim.");
     verdict = parseVerdict(parseJson(record.text));
   } else {
-    const messages: Anthropic.MessageParam[] = [{ role: "user", content: P.verifierUser(args.claim, args.quote, args.context) }];
+    const messages: Anthropic.MessageParam[] = [{ role: "user", content: userPrompt }];
     let nudged = false;
     for (let turn = 0; turn < 6 && !verdict; turn++) {
       const res = await llmOf(args).anthropic().messages.create({
@@ -418,7 +432,8 @@ export async function verifyText(args: VerifyTextArgs): Promise<VerifiedText> {
     verdict.sources.map(async (s) => {
       const retrieved = retrievedUrls.has(s.url);
       const checked = retrieved ? await verifyQuote(s.url, s.quote, citedText.get(s.url) ?? []) : { quote: "", verified: false, page: null };
-      return { ...s, quote: checked.quote, quoteVerified: checked.verified, page: checked.page, retrieved };
+      const citedByAnswer = answerKeys.has(sourceKey(s.url));
+      return { ...s, quote: checked.quote, quoteVerified: checked.verified, page: checked.page, retrieved, citedByAnswer };
     }),
   );
   return { verdict, sources, inputTokens: usageIn, outputTokens: usageOut, searches, costUsd: cost };
@@ -428,7 +443,7 @@ export async function verifyClaim(args: VerifyArgs): Promise<Claim> {
   const { model, claim, context, force } = args;
   // Copy a trustworthy, fresh verdict for the same proposition instead of searching again.
   const prior = force ? null : reusableVerdict(claim);
-  if (prior) return copyVerdict(claim, prior);
+  if (prior) return copyVerdict(claim, prior, args.answerSources);
 
   db.setClaimStatus(claim.id, "verifying");
   let partial = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
@@ -443,9 +458,8 @@ export async function verifyClaim(args: VerifyArgs): Promise<Claim> {
       context,
       strictness: claim.strictness,
       allowedDomains: args.allowedDomains,
+      answerSources: args.answerSources,
       log: args.log,
-    }).catch((err) => {
-      throw err;
     });
     partial = found;
     const { verdict, sources } = found;
@@ -466,6 +480,7 @@ export async function verifyClaim(args: VerifyArgs): Promise<Claim> {
       costUsd: found.costUsd,
       reusedFrom: null,
       sources,
+      answerSources: args.answerSources,
     });
 
     // A fresh check of a proposition that was already in the database replaces the old verdict,
@@ -607,6 +622,11 @@ export function createPipeline(opts: {
   prompts?: Partial<PromptSet>;
   /** Restrict the verifier's web search to these domains. */
   allowedDomains?: string[];
+  /**
+   * The pages the answer has relied on so far (`answerSources` in lib/links.ts). Read as each
+   * claim's check starts, since a streaming answer keeps citing; the checker looks elsewhere first.
+   */
+  answerSources?: () => string[];
   strictness: Strictness;
   triage: TriageConfig;
   chatId: string;
@@ -663,7 +683,7 @@ export function createPipeline(opts: {
         const fresh: Claim[] = [];
         for (const c of claims) {
           const prior = reusableVerdict(c);
-          if (prior) opts.emit(copyVerdict(c, prior));
+          if (prior) opts.emit(copyVerdict(c, prior, opts.answerSources?.()));
           else fresh.push(c);
         }
         const triageContext = opts.askedAt ? `${focus}\n\nAsked on ${askedOn(opts.askedAt)}.` : focus;
@@ -674,7 +694,7 @@ export function createPipeline(opts: {
           toCheck.map((c) =>
             limit(() => {
               opts.emit({ ...c, status: "verifying" });
-              return verifyClaim({ ...opts, claim: c, context, force: true }).then((done) => {
+              return verifyClaim({ ...opts, claim: c, context, force: true, answerSources: opts.answerSources?.() }).then((done) => {
                 opts.emit(done);
                 if (done.status === "error" && done.error) opts.onError?.(`Couldn't check a claim. ${done.error}`);
               });

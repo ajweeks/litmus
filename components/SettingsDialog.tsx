@@ -5,8 +5,9 @@ import type { Importance, Settings, Strictness } from "@/lib/types";
 import { DECISION_MODELS } from "@/lib/triage";
 import { MODELS, OPENROUTER_PREFIX, isOpenRouterModel, openRouterSlug, providerOf } from "@/lib/models";
 import type { ApiKeys, Provider } from "@/lib/providers";
-import { PROVIDER_IDS, PROVIDERS, enabledKeys, maskKey } from "@/lib/providers";
+import { article, PROVIDER_IDS, PROVIDERS, enabledKeys, maskKey } from "@/lib/providers";
 import { clearLocalData, type KeyFailures } from "@/lib/client";
+import { useEscape } from "./useEscape";
 import * as store from "@/lib/chatStore";
 import { KeysField } from "./KeysField";
 import { modelLabel } from "./UsageMeter";
@@ -53,7 +54,7 @@ function ModelSelect({
           ? `Uses your ${PROVIDERS[p].label} key ${maskKey(keys[p]!)}`
           : keys[p]
             ? `Your ${PROVIDERS[p].label} key is switched off`
-            : `Needs a ${PROVIDERS[p].label} key`}
+            : `Needs ${article(PROVIDERS[p].label)} ${PROVIDERS[p].label} key`}
       </small>
     </>
   );
@@ -141,7 +142,7 @@ function OpenRouterModels({ value, onChange }: { value: string[]; onChange: (v: 
                 {m && (
                   <small className="muted">
                     {perMillion(m.pricing?.prompt)} / {perMillion(m.pricing?.completion)} per M
-                    {search ? "" : " · may not support web search"}
+                    {search ? "" : ", may not support web search"}
                   </small>
                 )}
                 <button type="button" className="link" onClick={() => onChange(value.filter((x) => x !== id))}>
@@ -271,6 +272,10 @@ export function SettingsDialog({
     </button>
   );
 
+  // Escape backs out one level: a sub-page to the main page, the main page to closed. (The
+  // clear-data confirmation, when open, takes it first.)
+  useEscape(() => (page === "main" ? onClose() : setPage("main")));
+
   return (
     <div className="overlay" onClick={onClose}>
       <form
@@ -279,12 +284,6 @@ export function SettingsDialog({
         onClick={(e) => e.stopPropagation()}
         // Enter in a field mustn't close the dialog; everything is already saved.
         onSubmit={(e) => e.preventDefault()}
-        onKeyDown={(e) => {
-          if (e.key !== "Escape" || clearing) return;
-          e.preventDefault();
-          if (page === "main") onClose();
-          else setPage("main");
-        }}
       >
         {page === "main" ? (
           <h2>Settings</h2>
@@ -502,6 +501,7 @@ export function SettingsDialog({
 /** Confirm wiping this browser's keys and settings, and optionally its chats. */
 function ClearDataDialog({ onClose }: { onClose: () => void }) {
   const [chats, setChats] = useState(false);
+  useEscape(onClose);
   const n = store.listChats().length;
   return (
     <div className="overlay overlay--top" onClick={onClose}>

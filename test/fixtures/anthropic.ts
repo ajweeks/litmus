@@ -91,7 +91,10 @@ export function verdict(v: FakeVerdict, opts: { model?: string } = {}) {
 }
 
 /** The SSE text of a streamed reply consisting of text deltas. */
-export function stream(text: string, opts: { model?: string; chunk?: number; thinking?: string } = {}) {
+export function stream(
+  text: string,
+  opts: { model?: string; chunk?: number; thinking?: string; /** Web pages the text cites, sent after it. */ citations?: { url: string; title: string; cited_text: string }[] } = {},
+) {
   const model = opts.model ?? "claude-opus-5-5";
   const size = opts.chunk ?? 7;
   const ev = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
@@ -108,6 +111,11 @@ export function stream(text: string, opts: { model?: string; chunk?: number; thi
   out += ev("content_block_start", { index, content_block: { type: "text", text: "" } });
   for (let i = 0; i < text.length; i += size)
     out += ev("content_block_delta", { index, delta: { type: "text_delta", text: text.slice(i, i + size) } });
+  for (const c of opts.citations ?? [])
+    out += ev("content_block_delta", {
+      index,
+      delta: { type: "citations_delta", citation: { type: "web_search_result_location", encrypted_index: "", ...c } },
+    });
   out += ev("content_block_stop", { index });
   out += ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 60 } });
   out += ev("message_stop", {});

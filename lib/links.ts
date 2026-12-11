@@ -46,3 +46,55 @@ export function withTextFragment(url: string, quote: string): string {
     words.length > 10 ? `${enc(words.slice(0, 4).join(" "))},${enc(words.slice(-4).join(" "))}` : enc(words.join(" "));
   return `${url}${url.includes("#") ? "" : "#"}:~:text=${directive}`;
 }
+
+/**
+ * A URL reduced to the page it names, for telling whether two links point at the same source:
+ * the scheme, `www.` and mobile `m.` prefixes, the fragment, tracking parameters and a trailing
+ * slash don't make a different page. Anything that isn't a web URL is returned trimmed.
+ */
+export function sourceKey(url: string): string {
+  if (!isHttpUrl(url)) return url.trim();
+  const u = new URL(stripTracking(url.trim()));
+  const host = u.hostname.toLowerCase().replace(/^(www\d*|m|mobile)\./, "");
+  u.searchParams.sort();
+  const query = u.searchParams.toString();
+  return `${host}${u.pathname.replace(/\/+$/, "")}${query ? `?${query}` : ""}`;
+}
+
+/** Web addresses written in a text: markdown links, `<autolinks>` and bare URLs, in order, each once. */
+export function urlsInText(text: string): string[] {
+  const out: string[] = [];
+  // A bare URL runs to whitespace or a bracket; sentence punctuation at its end isn't part of it.
+  for (const m of text.matchAll(/https?:\/\/[^\s<>()[\]{}"'`]+(?:\([^\s<>()]*\)[^\s<>()[\]{}"'`]*)*/gi)) {
+    const url = m[0].replace(/[.,;:!?*_~]+$/, "");
+    if (isHttpUrl(url) && !out.includes(url)) out.push(url);
+  }
+  return out;
+}
+
+/** Hosts whose links only redirect to the real page (Gemini's grounding), so they name no source. */
+const REDIRECT_HOSTS = /(^|\.)vertexaisearch\.cloud\.google\.com$/i;
+
+/** At most this many sources are kept for one answer. */
+const ANSWER_SOURCES = 40;
+
+/**
+ * The pages an answer relied on: what its provider reported it cited, the pages it fetched, and
+ * the links it wrote. Web URLs only, without tracking, each page once, at most 40, cited ones first.
+ */
+export function answerSources(a: { content?: string; cited?: Iterable<string>; fetched?: Iterable<string> }): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const add = (raw: string) => {
+    const url = stripTracking(raw.trim());
+    if (out.length >= ANSWER_SOURCES || url.length > 2000 || !isHttpUrl(url) || REDIRECT_HOSTS.test(new URL(url).hostname)) return;
+    const key = sourceKey(url);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(url);
+  };
+  for (const u of a.cited ?? []) add(u);
+  for (const u of a.fetched ?? []) add(u);
+  for (const u of urlsInText(a.content ?? "")) add(u);
+  return out;
+}

@@ -4,7 +4,7 @@ import { accessConfig, safeNext } from "@/lib/access";
 import { LoginForm } from "@/components/LoginForm";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Sign in · litmus" };
+export const metadata: Metadata = { title: "Sign in to litmus" };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
   const { next } = await searchParams;

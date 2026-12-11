@@ -37,6 +37,8 @@ export interface ReplyArgs {
   onThinking: (delta: string) => void;
   /** The full list so far, each time a call starts or its results arrive. */
   onActivity: (items: ToolActivity[]) => void;
+  /** A page the provider says the answer cites, as the text citing it streams (where it reports them). */
+  onCitation?: (url: string) => void;
   /** Running total, reported after each billed round so a crash still records the spend. */
   onUsage?: (u: Usage) => void;
 }

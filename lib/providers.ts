@@ -13,6 +13,9 @@ export type Provider =
   | "openrouter"
   | "typesafe";
 
+/** "an Anthropic key", "a Mistral key": the article for a provider's label ("xAI" is said "ex-A-I"). */
+export const article = (label: string) => (/^[aeiox]/i.test(label) ? "an" : "a");
+
 export const PROVIDERS: Record<Provider, { label: string; keysUrl: string }> = {
   anthropic: { label: "Anthropic", keysUrl: "https://platform.claude.com/settings/keys" },
   openai: { label: "OpenAI", keysUrl: "https://platform.openai.com/api-keys" },

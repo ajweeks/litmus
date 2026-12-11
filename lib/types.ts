@@ -59,6 +59,12 @@ export interface Source {
   stance: SourceStance;
   /** True if the URL came back from a web search during verification (not recalled by the model). */
   retrieved: boolean;
+  /**
+   * True if the answer being checked relied on this same page (cited it, read it or linked it), so
+   * it's no independent confirmation: a bad page the answer repeated would also pass its check.
+   * Absent on sources a browser saved before this was kept (0.3.0).
+   */
+  citedByAnswer?: boolean;
 }
 
 export interface Claim {
@@ -119,6 +125,12 @@ export interface Claim {
   createdAt: number;
   verifiedAt: number | null;
   sources: Source[];
+  /**
+   * The pages the checked answer relied on, as the verifier was told (`answerSources` in
+   * lib/links.ts): its sources marked `citedByAnswer` are among these. Empty if it relied on none
+   * or was checked before these were kept. Absent on claims a browser saved before then (0.3.0).
+   */
+  answerSources?: string[];
   relatedIds: string[];
 }
 
@@ -143,6 +155,11 @@ export interface ChatMessage {
   thinkingMs?: number | null;
   /** Tool calls the model made while answering (searches, page fetches, code). */
   activity?: ToolActivity[];
+  /**
+   * Pages the reply relied on (`answerSources` in lib/links.ts): what the provider reported it
+   * cited and the pages it read. The checker looks for confirmation elsewhere.
+   */
+  cited?: string[];
   /** Fact-checking this answer failed somewhere (browser-only; cleared when it's retried). */
   checkFailed?: boolean;
 }
@@ -253,6 +270,18 @@ export function isNotableProblem(c: Pick<Claim, "status" | "importance">, min: I
   return CORRECTABLE_STATUSES.includes(c.status) && IMPORTANCE_RANK[c.importance ?? "moderate"] >= IMPORTANCE_RANK[min];
 }
 
+/**
+ * Whether a verdict that the claim holds rests only on pages the answer itself relied on: every
+ * supporting source it found was one the answer cited, read or linked. The checker looks elsewhere
+ * first, so this means nothing else it found bears on the claim. Worth telling the reader: if that
+ * page is wrong, the check would not have caught it.
+ */
+export function restsOnAnswerSources(c: Pick<Claim, "status" | "sources">): boolean {
+  if (c.status !== "supported" && c.status !== "partially_supported") return false;
+  const support = c.sources.filter((s) => s.stance === "supports" && s.retrieved);
+  return support.length > 0 && support.every((s) => s.citedByAnswer);
+}
+
 /** Whether a verdict is trustworthy and fresh enough to copy into another chat instead of re-checking. */
 export function isReusable(c: Claim, now = Date.now()): boolean {
   return (
@@ -262,6 +291,8 @@ export function isReusable(c: Claim, now = Date.now()): boolean {
     !c.reusedFrom &&
     (c.confidence ?? 0) >= REUSE_MIN_CONFIDENCE &&
     (c.expiresAt === null || c.expiresAt > now) &&
-    c.sources.some((s) => s.retrieved)
+    c.sources.some((s) => s.retrieved) &&
+    // Confirmed only by the answer's own source: not independent enough to stand in for a check.
+    !restsOnAnswerSources(c)
   );
 }

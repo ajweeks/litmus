@@ -7,13 +7,14 @@
 
 import { isId } from "./api";
 import { LIMITS } from "./config";
+import { answerSources } from "./links";
 import * as db from "./db";
 import { startWork, type WorkSlot } from "./rateLimit";
 import type { ChatMessage, ChatSummary } from "./types";
 
 export interface ChatPayload {
   chat: ChatSummary;
-  messages: Pick<ChatMessage, "id" | "role" | "content" | "kind" | "model" | "createdAt">[];
+  messages: Pick<ChatMessage, "id" | "role" | "content" | "kind" | "model" | "createdAt" | "cited">[];
 }
 
 const ROLES = ["user", "assistant", "system"];
@@ -48,6 +49,10 @@ export function parseChat(raw: unknown): ChatPayload | null {
       kind: m.kind,
       model: typeof m.model === "string" ? m.model.slice(0, 200) : null,
       createdAt: time(m.createdAt, 0),
+      // Web URLs only, each page once and a bounded number: they go into the checker's prompt.
+      ...(m.role === "assistant" && Array.isArray(m.cited)
+        ? { cited: answerSources({ cited: m.cited.filter((u): u is string => typeof u === "string") }) }
+        : {}),
     });
   }
   const now = Date.now();

@@ -89,6 +89,7 @@ export async function streamOpenRouterReply(a: ReplyArgs): Promise<ReplyResult> 
       wroteText = true;
       a.onText(d.content);
     }
+    for (const x of d.annotations ?? []) if (x.url_citation?.url) a.onCitation?.(x.url_citation.url);
     // OpenRouter doesn't stream the search calls themselves, only the citations they produced.
     const cites = (d.annotations ?? []).flatMap((x) => (x.url_citation && !seen.has(x.url_citation.url) ? [x.url_citation] : []));
     if (cites.length) {

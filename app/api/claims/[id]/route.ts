@@ -1,6 +1,7 @@
 import * as db from "@/lib/db";
 import { chatParam, isId, isImportance, jsonBody, jsonError } from "@/lib/api";
 import { checkContext, focusQuestion, questionAskedAt, summarizeMessage, userQuestions, verifyClaim } from "@/lib/factcheck";
+import { answerSources } from "@/lib/links";
 import { describeError, llmFromRequest } from "@/lib/llm";
 import { beginChatWork, parseChat } from "@/lib/session";
 import { isCheckerModel } from "@/lib/models";
@@ -54,7 +55,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       const question = questions[questions.length - 1] ?? "";
       const focus = await focusQuestion({ llm, model, messageId: claim.messageId, questions });
       const context = checkContext({ question, focus, excerpt: message?.content.slice(0, 4000) ?? "", askedAt: questionAskedAt(asked) });
-      const result = await verifyClaim({ llm, model, claim, context, force: true });
+      // The pages the answer relied on, from the browser's copy of it, plus any it links to.
+      const sent = payload.messages.find((m) => m.id === claim.messageId);
+      const sources = answerSources({ cited: sent?.cited, content: message?.content ?? "" });
+      const result = await verifyClaim({ llm, model, claim, context, force: true, answerSources: sources });
       // The verdict changed, so the message's digest may be stale.
       await summarizeMessage({ llm, model, messageId: claim.messageId, minImportance });
       return result;

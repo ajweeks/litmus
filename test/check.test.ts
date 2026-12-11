@@ -124,6 +124,20 @@ describe("verdict reuse", () => {
       assert.equal(copied.reusedFrom, prior.id);
       assert.equal(copied.costUsd, 0);
       assert.equal(tape.served.length, 0, "no model call for a reused verdict");
+      assert.equal(copied.sources[0].citedByAnswer, false);
+
+      // A copy is marked against the answer it's for: here that answer cited the same page.
+      const dup2 = db.insertClaim({ ...prior, chatId: newId("chat"), messageId: newId("msg"), duplicateOf: prior.id });
+      const own = await verifyClaim({
+        llm,
+        model: "claude-haiku-5-5",
+        claim: db.getClaim(dup2.id)!,
+        context: "",
+        answerSources: ["https://www.example.org/moon/"],
+      });
+      assert.equal(own.reusedFrom, prior.id);
+      assert.equal(own.sources[0].citedByAnswer, true);
+      assert.deepEqual(own.answerSources, ["https://www.example.org/moon/"]);
 
       // Low confidence, or no retrieved source, or expired: not reusable.
       db.saveVerdict(prior.id, { ...db.getClaim(prior.id)!, confidence: 0.6, sources: db.getClaim(prior.id)!.sources });

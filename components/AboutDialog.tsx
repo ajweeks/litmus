@@ -1,7 +1,10 @@
 "use client";
 
+import { useEscape } from "./useEscape";
+
 /** Who made this and why. */
 export function AboutDialog({ onClose }: { onClose: () => void }) {
+  useEscape(onClose);
   return (
     <div className="overlay" onClick={onClose}>
       <div className="dialog about" role="dialog" aria-labelledby="about-title" onClick={(e) => e.stopPropagation()}>

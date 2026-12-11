@@ -104,6 +104,7 @@ export async function streamMistralReply(a: ReplyArgs): Promise<ReplyResult> {
           thinkingLength += t.length;
           if (t) a.onThinking(t);
         } else if (c.type === "tool_reference" && c.url) {
+          a.onCitation?.(c.url);
           // Sources the answer draws on; attach them to the latest search.
           const search = [...activity].reverse().find((x) => x.kind === "search");
           if (search && !search.results?.some((r) => r.url === c.url)) {

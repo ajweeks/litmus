@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { signInIfExpired } from "@/lib/client";
+import { useEscape } from "./useEscape";
 
 const MAX_CHARS = 2000;
 
@@ -23,6 +24,7 @@ function lastSent(): number {
 
 /** A short form for a bug report or a suggestion, sent to the maintainer (at most one a minute). */
 export function FeedbackDialog({ onClose }: { onClose: () => void }) {
+  useEscape(onClose);
   const [kind, setKind] = useState<Kind>("bug");
   const [message, setMessage] = useState("");
   const [email, setEmail] = useState("");

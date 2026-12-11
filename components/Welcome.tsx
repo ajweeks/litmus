@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { PROVIDERS, type Provider } from "@/lib/providers";
+import { article, PROVIDERS, type Provider } from "@/lib/providers";
 
 const INTRO = "Ask a question, litmus will fact-check the response in real time.";
 
@@ -58,9 +58,9 @@ export function Welcome({
           <button className="btn hero__cta" onClick={onAddKey}>
             {!anyKey
               ? "Add an API key to get started"
-              : `${switchedOff ? "Switch on your" : "Add a"} ${PROVIDERS[missingProvider].label} key for ${missingModelLabel}`}
+              : `${switchedOff ? "Switch on your" : `Add ${article(PROVIDERS[missingProvider].label)}`} ${PROVIDERS[missingProvider].label} key for ${missingModelLabel}`}
           </button>
-          <span className="hero__note">{anyKey ? "or pick another model" : "(It stays in this browser)"}</span>
+          <span className="hero__note">{anyKey ? "or pick another model" : "Keys stay in this browser"}</span>
         </div>
       ) : (
         models

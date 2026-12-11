@@ -18,7 +18,7 @@
   --red-hl: rgba(255, 92, 92, 0.24);
   /* Red text on a --red-hl background (the error banner). */
   --red-text: #ae202a;
-  --orange: #ad4c08;
+  --orange: #a64808;
   --orange-hl: rgba(255, 145, 50, 0.26);
   --yellow: #886300;
   --yellow-hl: rgba(255, 205, 40, 0.34);
@@ -29,6 +29,29 @@
 
   --sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  /* Type scale: every font size in the app is one of these. */
+  --fs-xs: 12px; /* mono labels and metadata */
+  --fs-sm: 13px; /* secondary UI text */
+  --fs-md: 14px; /* controls and dense text */
+  --fs-base: 15px; /* UI body */
+  --fs-reading: 16px; /* answers */
+  --fs-lg: 18px; /* questions, dialog titles */
+  --fs-xl: 22px; /* page titles */
+  --fs-2xl: 28px; /* the greeting */
+
+  /* Corners: small marks and tags, controls and notes, panels and dialogs. */
+  --r-sm: 4px;
+  --r: 6px;
+  --r-lg: 10px;
+
+  /* Uppercase mono labels. */
+  --caps: 0.06em;
+
+  --shadow-pop: 0 8px 24px rgba(13, 17, 23, 0.1);
+  --shadow-float: 0 10px 30px rgba(13, 17, 23, 0.06);
+  --shadow-dialog: 0 20px 60px rgba(13, 17, 23, 0.25);
+  --scrim: rgba(13, 17, 23, 0.4);
 
   --label-w: 64px;
   --notes-w: 268px;
@@ -63,6 +86,11 @@
     --grey: #9aa1ad;
     --grey-hl: rgba(154, 161, 173, 0.16);
 
+    --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.45);
+    --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.35);
+    --shadow-dialog: 0 20px 60px rgba(0, 0, 0, 0.6);
+    --scrim: rgba(0, 0, 0, 0.55);
+
     color-scheme: dark;
   }
 }
@@ -77,7 +105,7 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--sans);
-  font-size: 15px;
+  font-size: var(--fs-base);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -92,6 +120,23 @@ button {
   cursor: pointer;
 }
 
+/* A visible ring for keyboard focus on anything without its own focus style. */
+:where(a, button, summary, select, [tabindex], input[type="checkbox"], input[type="radio"], input[type="range"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 ::selection {
   background: var(--accent);
   color: var(--on-accent);
@@ -101,36 +146,47 @@ button {
   color: var(--muted);
 }
 .small {
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 .warn {
   color: var(--orange);
 }
-.accent {
-  color: var(--accent);
+
+/* Mono for metadata throughout. */
+.turn__footer,
+.meta {
+  font-family: var(--mono);
 }
 
-/* Mono metadata labels used throughout. */
+/* Uppercase mono labels: one look everywhere. */
 .turn__label,
 .sidebar__heading,
 .note__label,
 .verdict__label,
-.turn__footer,
-.meta,
-.pill,
-.dbtable th {
+.thinking__label,
+.activity__kind,
+.dialog h3,
+.meta dt,
+.dbtable th,
+.pill {
   font-family: var(--mono);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: var(--caps);
 }
 
 /* ---------- buttons ---------- */
 
 .btn {
+  /* Buttons read the same wherever they sit, even in mono metadata rows. */
+  font-family: var(--sans);
   border: 1px solid var(--ink);
   background: var(--ink);
   color: var(--bg);
-  border-radius: 6px;
+  border-radius: var(--r);
   padding: 7px 14px;
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   font-weight: 500;
   text-decoration: none;
   display: inline-flex;
@@ -154,7 +210,7 @@ button {
 }
 .btn--small {
   padding: 3px 10px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .link {
   background: none;
@@ -176,9 +232,9 @@ button {
 .chip {
   border: 1px solid var(--rule);
   background: var(--paper);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   padding: 1px 7px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   margin: 2px 4px 2px 0;
 }
 .chip:hover {
@@ -186,9 +242,9 @@ button {
 }
 kbd {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   border: 1px solid var(--rule);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   padding: 0 5px;
   color: var(--muted);
   margin-left: auto;
@@ -224,16 +280,16 @@ kbd {
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--r);
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 14px;
-  font-weight: 700;
+  font-size: var(--fs-md);
+  font-weight: 600;
 }
 .brand__name {
   font-family: var(--mono);
   font-weight: 500;
-  font-size: 15px;
+  font-size: var(--fs-base);
   letter-spacing: -0.01em;
 }
 .brand__name b {
@@ -251,9 +307,6 @@ kbd {
   border-color: var(--ink);
 }
 .sidebar__heading {
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: var(--faint);
   padding: 8px 6px 0;
 }
@@ -267,7 +320,7 @@ kbd {
 .chatlist__item {
   display: flex;
   align-items: center;
-  border-radius: 5px;
+  border-radius: var(--r);
   border-left: 2px solid transparent;
 }
 .chatlist__item:hover {
@@ -284,7 +337,7 @@ kbd {
   background: none;
   border: none;
   padding: 6px 8px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
@@ -310,7 +363,7 @@ kbd {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 14px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   padding: 10px 6px 0;
   border-top: 1px solid var(--rule);
 }
@@ -323,6 +376,13 @@ kbd {
 }
 .sidebar__foot .link {
   text-decoration: none;
+}
+/* Quiet, on its own line at the bottom left. */
+.sidebar__version {
+  flex-basis: 100%;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--faint);
 }
 .scrim {
   display: none;
@@ -349,7 +409,7 @@ kbd {
 .menu {
   display: none;
   text-decoration: none;
-  font-size: 18px;
+  font-size: var(--fs-lg);
 }
 
 .hero {
@@ -365,15 +425,15 @@ kbd {
 .hero__lead {
   margin: 0 0 4px;
   max-width: 600px;
-  font-size: 22px;
+  font-size: var(--fs-xl);
   line-height: 1.4;
   letter-spacing: -0.01em;
   color: var(--ink);
 }
 .hero__lead--greeting {
-  font-size: 30px;
+  font-size: var(--fs-2xl);
   font-weight: 500;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 .hero__note {
   color: var(--muted);
@@ -384,11 +444,11 @@ kbd {
   align-items: center;
   gap: 8px 14px;
   margin-top: 18px;
-  font-size: 15px;
+  font-size: var(--fs-base);
 }
 .hero__cta {
   padding: 10px 18px;
-  font-size: 15px;
+  font-size: var(--fs-base);
 }
 .main--empty .composer-wrap {
   position: static;
@@ -409,7 +469,7 @@ kbd {
   overflow-y: auto;
   scrollbar-width: none;
   padding: 6px 8px 6px 4px;
-  border-radius: 8px;
+  border-radius: var(--r-lg);
   transition: background 0.15s, box-shadow 0.15s;
 }
 .rail__item {
@@ -422,7 +482,7 @@ kbd {
   cursor: pointer;
   text-align: left;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 .rail__item i {
@@ -447,7 +507,7 @@ kbd {
 .rail:hover,
 .rail:has(:focus-visible) {
   background: var(--paper);
-  box-shadow: 0 0 0 1px var(--rule), 0 8px 24px rgba(13, 17, 23, 0.08);
+  box-shadow: 0 0 0 1px var(--rule), var(--shadow-pop);
 }
 .rail:hover .rail__item span,
 .rail:has(:focus-visible) .rail__item span {
@@ -479,9 +539,6 @@ kbd {
   padding: 18px 0;
 }
 .turn__label {
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: var(--faint);
   padding-top: 4px;
   text-align: right;
@@ -496,15 +553,15 @@ kbd {
   margin-top: 0;
 }
 .question {
-  font-size: 17.5px;
+  font-size: var(--fs-lg);
   font-weight: 500;
   line-height: 1.45;
-  letter-spacing: -0.005em;
+  letter-spacing: -0.01em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .question--auto {
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 400;
   color: var(--muted);
 }
@@ -512,13 +569,13 @@ kbd {
   padding: 4px 0 6px;
 }
 .sysnote {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .sysnote summary {
   cursor: pointer;
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .sysnote summary:hover {
   color: var(--accent);
@@ -526,10 +583,10 @@ kbd {
 .sysnote pre {
   white-space: pre-wrap;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   background: var(--paper);
   border: 1px solid var(--rule);
-  border-radius: 6px;
+  border-radius: var(--r);
   padding: 10px 12px;
 }
 
@@ -541,7 +598,7 @@ kbd {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 14px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   margin-top: 10px;
   color: var(--muted);
 }
@@ -562,7 +619,7 @@ kbd {
 
 .thinking {
   margin-bottom: 10px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .thinking__head {
@@ -580,10 +637,6 @@ kbd {
 }
 .thinking__label {
   flex: none;
-  font-family: var(--mono);
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .thinking__live {
   min-width: 0;
@@ -595,7 +648,7 @@ kbd {
 }
 .thinking__chev {
   flex: none;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--faint);
 }
 .thinking__head:hover,
@@ -616,12 +669,9 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .activity__kind {
-  font-family: var(--mono);
-  font-size: 12px;
-  text-transform: uppercase;
   color: var(--faint);
 }
 .activity__results {
@@ -630,7 +680,7 @@ kbd {
   gap: 0 8px;
   margin-left: 8px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .activity a {
   color: var(--accent);
@@ -667,7 +717,7 @@ button.tally.is-open {
   gap: 2px 8px;
   margin: 3px 0 0;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .note__hosts a {
   color: var(--accent);
@@ -712,19 +762,15 @@ button.tally.is-open {
   align-items: baseline;
   margin-top: 14px;
   padding: 10px 14px;
-  border-radius: 6px;
+  border-radius: var(--r);
   border: 1px solid var(--rule);
   border-left: 3px solid var(--grey);
   background: var(--paper);
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 .verdict__label {
   flex: none;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-weight: 500;
 }
 .verdict--refuted {
   border-left-color: var(--red);
@@ -748,7 +794,7 @@ button.tally.is-open {
 /* ---------- answer prose ---------- */
 
 .prose {
-  font-size: 15.5px;
+  font-size: var(--fs-reading);
   line-height: 1.72;
   color: var(--ink);
   overflow-wrap: break-word;
@@ -807,12 +853,12 @@ button.tally.is-open {
   font-size: 0.86em;
   background: var(--side);
   padding: 0.1em 0.35em;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
 }
 .prose pre {
   background: var(--paper);
   border: 1px solid var(--rule);
-  border-radius: 6px;
+  border-radius: var(--r);
   padding: 12px 14px;
   overflow-x: auto;
 }
@@ -827,7 +873,7 @@ button.tally.is-open {
 }
 .prose table {
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--fs-md);
   display: block;
   overflow-x: auto;
 }
@@ -907,11 +953,11 @@ mark.claim.is-active {
   position: absolute;
   left: 0;
   right: 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   padding: 7px 10px 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--r);
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
   color: var(--text-2);
@@ -923,7 +969,7 @@ mark.claim.is-active {
 .note.is-active {
   background: var(--paper);
   border-color: var(--ink);
-  box-shadow: 0 8px 24px rgba(13, 17, 23, 0.1);
+  box-shadow: var(--shadow-pop);
   z-index: 2;
   cursor: default;
 }
@@ -949,17 +995,18 @@ mark.claim.is-active {
 }
 .note__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: 4px 7px;
+}
+/* Each item in the head stays whole; the row wraps between them instead. */
+.note__head > * {
+  white-space: nowrap;
 }
 .note--verifying .note__label {
   animation: pulse 1s ease-in-out infinite;
 }
 .note__label {
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  font-weight: 500;
   color: var(--c);
 }
 @keyframes pulse {
@@ -967,18 +1014,35 @@ mark.claim.is-active {
     opacity: 0.3;
   }
 }
-.note__conf,
-.note__sent {
+.note__conf {
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--faint);
 }
-.note__sent {
-  margin-left: 0;
+/* Small outlined tags on a note: "sent" beside its label, and "same source" under its text (a
+   verdict confirmed only by the page the answer relied on). */
+.note__sent,
+.note__same {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--faint);
   border: 1px solid var(--rule);
-  border-radius: 3px;
-  padding: 0 4px;
+  border-radius: var(--r-sm);
+  padding: 0 5px;
+}
+.note__same {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--orange);
+  border-color: currentColor;
+  cursor: help;
+}
+.note__caveat {
+  margin: 4px 0;
+  font-size: var(--fs-sm);
+  color: var(--orange);
 }
 .note__text {
   margin: 4px 0 0;
@@ -1004,7 +1068,7 @@ mark.claim.is-active {
   display: inline-flex;
   padding: 2px;
   border: none;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--faint);
   cursor: pointer;
@@ -1080,12 +1144,6 @@ mark.claim.is-active {
 .source a:hover {
   text-decoration: underline;
 }
-.source__meta {
-  display: block;
-  color: var(--faint);
-  font-family: var(--mono);
-  font-size: 12px;
-}
 .source blockquote {
   margin: 4px 0 0;
   color: var(--text-2);
@@ -1096,13 +1154,11 @@ mark.claim.is-active {
   grid-template-columns: auto 1fr;
   gap: 2px 10px;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 .meta dt {
   color: var(--faint);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 .meta dd {
   margin: 0;
@@ -1114,7 +1170,7 @@ mark.claim.is-active {
 .note__actions {
   display: flex;
   gap: 14px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .spinner {
@@ -1164,7 +1220,7 @@ mark.claim.is-active {
   flex-direction: column;
   gap: 2px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   /* 15% closer to the text colour than --faint, so it stays readable. */
   color: color-mix(in srgb, var(--faint) 85%, var(--ink));
   pointer-events: auto;
@@ -1173,7 +1229,7 @@ mark.claim.is-active {
   /* Solid, so margin notes scrolling underneath don't show through. */
   background: var(--bg);
   border: 1px solid var(--rule);
-  border-radius: 6px;
+  border-radius: var(--r);
   padding: 5px 8px;
 }
 .usage__row {
@@ -1201,9 +1257,9 @@ mark.claim.is-active {
   gap: 8px;
   background: var(--paper);
   border: 1px solid var(--rule);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   padding: 10px 10px 10px 14px;
-  box-shadow: 0 1px 0 var(--rule), 0 10px 30px rgba(13, 17, 23, 0.06);
+  box-shadow: 0 1px 0 var(--rule), var(--shadow-float);
 }
 .composer:focus-within {
   border-color: var(--accent);
@@ -1217,7 +1273,7 @@ mark.claim.is-active {
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--fs-base);
   line-height: 1.5;
   padding: 4px 0;
   field-sizing: content;
@@ -1231,11 +1287,11 @@ mark.claim.is-active {
   width: 32px;
   height: 32px;
   flex: none;
-  border-radius: 7px;
+  border-radius: var(--r);
   border: none;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 16px;
+  font-size: var(--fs-reading);
   font-weight: 600;
 }
 .send:disabled {
@@ -1250,7 +1306,7 @@ mark.claim.is-active {
   width: 32px;
   height: 32px;
   flex: none;
-  border-radius: 7px;
+  border-radius: var(--r);
   border: 1px solid var(--rule);
   background: var(--paper);
   color: var(--ink);
@@ -1267,8 +1323,8 @@ mark.claim.is-active {
 }
 .error,
 .notice {
-  font-size: 13px;
-  border-radius: 6px;
+  font-size: var(--fs-sm);
+  border-radius: var(--r);
   padding: 7px 12px;
   margin-bottom: 8px;
 }
@@ -1287,7 +1343,7 @@ mark.claim.is-active {
   flex: none;
   background: none;
   border: 1px solid currentColor;
-  border-radius: 5px;
+  border-radius: var(--r);
   padding: 2px 9px;
   font: inherit;
   font-weight: 500;
@@ -1302,7 +1358,7 @@ mark.claim.is-active {
   background: none;
   border: none;
   padding: 0 2px;
-  font-size: 18px;
+  font-size: var(--fs-lg);
   line-height: 1;
   color: inherit;
   cursor: pointer;
@@ -1317,7 +1373,7 @@ mark.claim.is-active {
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(13, 17, 23, 0.4);
+  background: var(--scrim);
   display: grid;
   place-items: center;
   z-index: 50;
@@ -1326,7 +1382,7 @@ mark.claim.is-active {
 .dialog {
   background: var(--paper);
   border: 1px solid var(--rule);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   padding: 22px 24px;
   width: 100%;
   max-width: 480px;
@@ -1335,27 +1391,22 @@ mark.claim.is-active {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  box-shadow: 0 20px 60px rgba(13, 17, 23, 0.25);
+  box-shadow: var(--shadow-dialog);
 }
 .dialog h3 {
   margin: 4px 0 -6px;
-  font-family: var(--mono);
-  font-size: 12px;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: var(--faint);
 }
 .dialog h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 .field {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   border: none;
   padding: 0;
@@ -1369,7 +1420,7 @@ mark.claim.is-active {
   display: block;
   font-weight: 400;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 .field input,
 .field select,
@@ -1378,10 +1429,10 @@ mark.claim.is-active {
 .filters select {
   font: inherit;
   font-weight: 400;
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   padding: 7px 10px;
   border: 1px solid var(--rule);
-  border-radius: 6px;
+  border-radius: var(--r);
   background: var(--paper);
   color: var(--ink);
 }
@@ -1404,7 +1455,7 @@ mark.claim.is-active {
   gap: 9px;
   align-items: flex-start;
   font-weight: 400;
-  font-size: 14px;
+  font-size: var(--fs-md);
   cursor: pointer;
 }
 .radio input,
@@ -1435,10 +1486,10 @@ mark.claim.is-active {
 .dbpage__head a {
   text-decoration: none;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 .dbpage__head h1 {
-  font-size: 22px;
+  font-size: var(--fs-xl);
   font-weight: 600;
   letter-spacing: -0.01em;
   margin: 0;
@@ -1456,7 +1507,7 @@ mark.claim.is-active {
   align-items: center;
   padding: 10px;
   border: 1px solid var(--rule);
-  border-radius: 8px;
+  border-radius: var(--r-lg);
   background: var(--paper);
   margin-bottom: 10px;
 }
@@ -1471,7 +1522,7 @@ mark.claim.is-active {
   align-items: center;
   gap: 6px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 .filters input[type="range"] {
@@ -1482,25 +1533,21 @@ mark.claim.is-active {
 }
 .dbstats {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   margin: 0 0 8px;
 }
 .dbtable {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   background: var(--paper);
   border: 1px solid var(--rule);
-  border-radius: 8px;
+  border-radius: var(--r-lg);
   overflow: hidden;
 }
 .dbtable th {
   text-align: left;
-  font-weight: 500;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--faint);
   border-bottom: 1px solid var(--rule);
   padding: 9px 10px;
@@ -1513,7 +1560,7 @@ mark.claim.is-active {
 }
 .dbtable td.num {
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 .dbtable__row {
@@ -1546,23 +1593,21 @@ mark.claim.is-active {
 }
 .dbtable__detail pre {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   white-space: pre-wrap;
   margin: 0;
 }
 .pill {
   white-space: nowrap;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   padding: 2px 6px;
   background: var(--grey-hl);
   color: var(--grey);
 }
 .pill--refuted {
   background: var(--red-hl);
-  color: var(--red);
+  /* Plain --red is just under 4.5:1 on its own highlight. */
+  color: var(--red-text);
 }
 .pill--misleading {
   background: var(--orange-hl);
@@ -1645,7 +1690,7 @@ mark.claim.is-active {
     display: block;
     position: fixed;
     inset: 0;
-    background: rgba(13, 17, 23, 0.35);
+    background: var(--scrim);
     z-index: 20;
   }
   .menu {
@@ -1664,10 +1709,10 @@ mark.claim.is-active {
     padding: 0 16px 24px;
   }
   .hero__lead {
-    font-size: 19px;
+    font-size: var(--fs-lg);
   }
   .hero__lead--greeting {
-    font-size: 25px;
+    font-size: var(--fs-xl);
   }
   .verdict {
     flex-direction: column;
@@ -1704,12 +1749,12 @@ mark.claim.is-active {
 .question__time {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--faint);
 }
 .question__failed {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--red);
 }
 /* Reasoning time and copy sit together at the far right of the footer. */
@@ -1726,14 +1771,14 @@ mark.claim.is-active {
 
 .spend {
   margin: -4px 0 14px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .keys {
   list-style: none;
   margin: 2px 0 8px;
   padding: 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 .keys li {
   display: flex;
@@ -1746,19 +1791,19 @@ mark.claim.is-active {
 }
 .keys code {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 .keys .link {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .keys__confirm {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .keys .keys__confirm .link {
   margin-left: 0;
@@ -1779,10 +1824,10 @@ mark.claim.is-active {
 }
 @keyframes key-pulse {
   from {
-    box-shadow: 0 0 0 0 rgba(36, 72, 245, 0.45);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
   }
   to {
-    box-shadow: 0 0 0 10px rgba(36, 72, 245, 0);
+    box-shadow: 0 0 0 10px transparent;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1809,7 +1854,7 @@ mark.claim.is-active {
   border: none;
   border-bottom: 1px solid var(--rule);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-md);
   color: var(--ink);
   text-align: left;
   cursor: pointer;
@@ -1819,12 +1864,12 @@ mark.claim.is-active {
 }
 .settings__value {
   margin-left: auto;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .settings__chevron {
   color: var(--faint);
-  font-size: 16px;
+  font-size: var(--fs-reading);
   line-height: 1;
 }
 .settings__head {
@@ -1835,11 +1880,11 @@ mark.claim.is-active {
 }
 .settings__back {
   align-self: flex-start;
-  font-size: 14px;
+  font-size: var(--fs-md);
   padding: 6px 12px 6px 10px;
 }
 .settings__back span {
-  font-size: 18px;
+  font-size: var(--fs-lg);
   line-height: 1;
 }
 .settings__clear {
@@ -1859,7 +1904,7 @@ mark.claim.is-active {
 }
 .settings__note {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1871,11 +1916,11 @@ mark.claim.is-active {
 }
 .about p {
   margin: 12px 0 0;
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1.55;
 }
 .about p.muted {
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 .about .dialog__actions {
   margin-top: 18px;
@@ -1891,9 +1936,9 @@ mark.claim.is-active {
   place-items: center;
   background: none;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--r);
   color: var(--faint);
-  font-size: 16px;
+  font-size: var(--fs-reading);
   line-height: 1;
   cursor: pointer;
 }
@@ -1942,7 +1987,7 @@ mark.claim.is-active {
 .topbar__title {
   margin: 0;
   min-width: 0;
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -1960,7 +2005,7 @@ mark.claim.is-active {
   background: none;
   border: none;
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--muted);
   cursor: pointer;
 }
@@ -1992,7 +2037,7 @@ mark.claim.is-active {
 }
 .saved {
   margin-right: auto;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--faint);
   transition: color 0.2s;
 }
@@ -2001,12 +2046,12 @@ mark.claim.is-active {
 }
 .link.danger {
   color: var(--red);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 .btn--danger {
   background: var(--red);
   border-color: var(--red);
-  color: #fff;
+  color: var(--paper);
 }
 .overlay--top {
   z-index: 60;
@@ -2023,7 +2068,7 @@ mark.claim.is-active {
   background: transparent;
   color: var(--faint);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   text-align: right;
   cursor: pointer;
   padding: 2px 0;
@@ -2035,7 +2080,7 @@ mark.claim.is-active {
 .thinking__model {
   margin: 0 0 6px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--faint);
 }
 
@@ -2055,7 +2100,7 @@ mark.claim.is-active {
 .keys__failed {
   flex-basis: 100%;
   color: var(--red);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
   padding-left: 22px;
 }
@@ -2082,5 +2127,11 @@ mark.claim.is-active {
 }
 .settings .spend {
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--fs-md);
+}
+.cdetail summary {
+  cursor: pointer;
+}
+.cdetail details .sources {
+  margin-top: 6px;
 }

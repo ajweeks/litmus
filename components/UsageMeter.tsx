@@ -35,7 +35,7 @@ export function UsageMeter({
 
   const row = (label: string, u: typeof main) => (
     <div className="usage__row">
-      <span className="usage__models">{[...u.models].map(modelLabel).join(" · ") || label}</span>
+      <span className="usage__models">{[...u.models].map(modelLabel).join(", ") || label}</span>
       <span>{tokens(u.tokens)} tok</span>
       <span>{formatCost(u.cost)}</span>
     </div>

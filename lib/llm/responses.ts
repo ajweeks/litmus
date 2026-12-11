@@ -150,6 +150,7 @@ export async function streamResponsesReply(provider: ResponsesProvider, a: Reply
     item?: OutputItem;
     response?: ResponseBody;
     message?: string;
+    annotation?: { type: string; url?: string };
   };
   for await (const e of readSse<Event>(res, CONFIG[provider].label)) {
     switch (e.type) {
@@ -169,10 +170,16 @@ export async function streamResponsesReply(provider: ResponsesProvider, a: Reply
       case "response.refusal.delta":
         refused = true;
         break;
+      case "response.output_text.annotation.added":
+        if (e.annotation?.url) a.onCitation?.(e.annotation.url);
+        break;
       case "response.output_item.added":
       case "response.output_item.done": {
         const item = e.item;
         if (!item) break;
+        // A finished message carries its citations too (for providers that don't stream them).
+        if (e.type === "response.output_item.done")
+          for (const c of item.content ?? []) for (const ann of c.annotations ?? []) if (ann.url) a.onCitation?.(ann.url);
         const line = describe(item, thinkingLength);
         if (!line || !item.id) break;
         // The query and sources arrive with the finished item; the started one may not have them yet.
@@ -187,6 +194,8 @@ export async function streamResponsesReply(provider: ResponsesProvider, a: Reply
       }
       case "response.completed":
       case "response.incomplete":
+        // xAI lists every URL it used in a top-level `citations` array.
+        for (const url of e.response?.citations ?? []) a.onCitation?.(url);
         usage = toUsage(provider, a.model, e.response?.usage, searches);
         break;
       case "response.failed":

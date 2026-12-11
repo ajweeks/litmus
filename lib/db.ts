@@ -92,7 +92,8 @@ CREATE TABLE IF NOT EXISTS sources (
   title TEXT NOT NULL,
   quote TEXT NOT NULL,
   stance TEXT NOT NULL,
-  retrieved INTEGER NOT NULL
+  retrieved INTEGER NOT NULL,
+  cited_by_answer INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS sources_claim ON sources(claim_id);
 
@@ -186,8 +187,10 @@ function migrate(d: Database.Database) {
     thinking: "TEXT",
     thinking_ms: "INTEGER",
     activity: "TEXT",
+    cited: "TEXT",
   });
   add("claims", CLAIM_COLUMNS);
+  add("sources", { cited_by_answer: "INTEGER NOT NULL DEFAULT 0" });
 
   // Older databases tied claims to chats with ON DELETE CASCADE, so forgetting a chat after a
   // request would delete its claims. Rebuild the table without those keys (SQLite can't drop them).
@@ -223,6 +226,7 @@ const CLAIM_COLUMNS = {
   feedback: "TEXT",
   feedback_at: "INTEGER",
   feedback_contributor: "TEXT",
+  answer_sources: "TEXT",
 };
 
 export const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
@@ -245,6 +249,7 @@ type MessageRow = {
   thinking: string | null;
   thinking_ms: number | null;
   activity: string | null;
+  cited: string | null;
 };
 
 function safeParse<T>(json: string): T | undefined {
@@ -268,6 +273,7 @@ const toMessage = (r: MessageRow): ChatMessage => ({
   thinking: r.thinking,
   thinkingMs: r.thinking_ms,
   activity: r.activity ? safeParse<ToolActivity[]>(r.activity) : undefined,
+  cited: r.cited ? safeParse<string[]>(r.cited) : undefined,
 });
 
 /** A server-side chat with a fresh id (the evals use this; the app imports chats from the browser). */
@@ -311,6 +317,11 @@ export function setThinking(id: string, thinking: string, ms: number | null) {
 
 export function setActivity(id: string, activity: ToolActivity[]) {
   statement("UPDATE messages SET activity = ? WHERE id = ?").run(JSON.stringify(activity), id);
+}
+
+/** The pages a reply relied on (`ChatMessage.cited`). */
+export function setCited(id: string, urls: string[]) {
+  statement("UPDATE messages SET cited = ? WHERE id = ?").run(JSON.stringify(urls), id);
 }
 
 export function setMessageUsage(id: string, tokens: number, costUsd: number) {
@@ -384,6 +395,7 @@ type ClaimRow = {
   error: string | null;
   created_at: number;
   verified_at: number | null;
+  answer_sources: string | null;
 };
 
 type SourceRow = {
@@ -394,6 +406,7 @@ type SourceRow = {
   quote: string;
   stance: Source["stance"];
   retrieved: number;
+  cited_by_answer: number;
 };
 
 function hydrate(rows: ClaimRow[]): Claim[] {
@@ -444,6 +457,7 @@ function hydrate(rows: ClaimRow[]): Claim[] {
     error: r.error,
     createdAt: r.created_at,
     verifiedAt: r.verified_at,
+    answerSources: (r.answer_sources && safeParse<string[]>(r.answer_sources)) || [],
     sources: sources
       .filter((s) => s.claim_id === r.id)
       .map((s) => ({
@@ -454,6 +468,7 @@ function hydrate(rows: ClaimRow[]): Claim[] {
         quote: s.quote,
         stance: s.stance,
         retrieved: !!s.retrieved,
+        citedByAnswer: !!s.cited_by_answer,
       })),
     relatedIds: links.flatMap((l) => (l.a === r.id ? [l.b] : l.b === r.id ? [l.a] : [])),
   }));
@@ -582,7 +597,11 @@ export function saveVerdict(
     | "searchCount"
     | "costUsd"
     | "reusedFrom"
-  > & { sources: Omit<Source, "id" | "claimId">[] },
+  > & {
+    sources: (Omit<Source, "id" | "claimId" | "citedByAnswer"> & { citedByAnswer?: boolean })[];
+    /** The pages the checked answer relied on (`Claim.answerSources`). */
+    answerSources?: string[];
+  },
 ) {
   const d = getDb();
   d.transaction(() => {
@@ -590,7 +609,7 @@ export function saveVerdict(
       `UPDATE claims SET status = ?, confidence = ?, summary = ?, correction = ?, importance = ?, volatility = ?,
         expires_at = ?, verifier_model = ?,
         input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, search_count = search_count + ?,
-        cost_usd = cost_usd + ?, reused_from = ?, error = NULL, verified_at = ?,
+        cost_usd = cost_usd + ?, reused_from = ?, error = NULL, verified_at = ?, answer_sources = ?,
         feedback = NULL, feedback_at = NULL, feedback_contributor = NULL
        WHERE id = ?`,
     ).run(
@@ -608,13 +627,15 @@ export function saveVerdict(
       v.costUsd,
       v.reusedFrom,
       Date.now(),
+      JSON.stringify(v.answerSources ?? []),
       id,
     );
     statement("DELETE FROM sources WHERE claim_id = ?").run(id);
     const ins = statement(
-      "INSERT INTO sources (id, claim_id, url, title, quote, stance, retrieved) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO sources (id, claim_id, url, title, quote, stance, retrieved, cited_by_answer) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
-    for (const s of v.sources) ins.run(newId("src"), id, s.url, s.title, s.quote, s.stance, s.retrieved ? 1 : 0);
+    for (const s of v.sources)
+      ins.run(newId("src"), id, s.url, s.title, s.quote, s.stance, s.retrieved ? 1 : 0, s.citedByAnswer ? 1 : 0);
   })();
 }
 

@@ -120,7 +120,7 @@ export function chatPayload(d: ChatDetail) {
     chat: d.chat,
     messages: d.messages
       .filter((m) => !m.id.startsWith("tmp_"))
-      .map(({ id, role, content, kind, model, createdAt }) => ({ id, role, content, kind, model, createdAt })),
+      .map(({ id, role, content, kind, model, createdAt, cited }) => ({ id, role, content, kind, model, createdAt, ...(cited?.length ? { cited } : {}) })),
   };
 }
 

@@ -47,6 +47,7 @@ browser ── POST /api/chat ──► route ──► chat model (streamed bac
 2. **The user's question.** For a follow-up ("what about the second one?") the checker model first rewrites the question so it stands alone (`focusQuestion`). The extractor uses it to decide which claims matter, and the verifier to judge how much an error matters.
 3. **Extraction** (`extractClaims`). Each claim comes back as a verbatim quote, a standalone restatement and a category. The extractor also sees recently checked claims, so it can mark duplicates and related claims.
 4. **Verification** (`verifyClaim`). Anthropic models use Anthropic's web search and finish with a strict `submit_verdict` tool call. Other providers search with their own tools, then a second structured call turns their write-up into the same record. A verdict has a status, confidence, one-line summary, correction and up to 3 sources with quotes. Sources that didn't come from a search are flagged, and quotes are checked against the page (`lib/sources.ts`).
+   **Independence from the answer's sources.** A bad page the chat model repeated would pass a check that only reads it again, so the verifier is given the pages the answer relied on (`answerSources` in `lib/links.ts`: the citations its provider reported, the pages it fetched and the links it wrote; Gemini's grounding links are redirects and are left out) and asked to confirm the claim elsewhere, citing one of them only when nothing else bears on it. Its sources are marked `citedByAnswer` when they're the same page (`sourceKey`: scheme, `www.`/`m.`, fragment, tracking and trailing slash don't count). A "supported" or "partially supported" verdict whose supporting sources are all the answer's own (`restsOnAnswerSources` in `lib/types.ts`) keeps its verdict but is labelled "same source" in the margin. The list is kept with each claim (`answerSources`, beside its own sources, shown on the claims page) and on the message (`cited`), which the browser sends back so re-checks use it too.
 5. **Summary** (`summarizeMessage`). When every claim in a reply has a verdict and some are wrong, the checker writes one line about the problems, shown under the answer.
 6. **Feedback.** Findings are sent to the chat model in a mid-conversation `system` message (`<fact_check_results>`), with the user's next message or straight away from the button under the reply. The model is told to weigh them as evidence, not to obey them; in testing it rejected a deliberately bogus finding. They appear in the transcript as collapsible rows.
 
@@ -54,7 +55,7 @@ All prompts are in `lib/prompts.ts`, which is where most tuning happens.
 
 ### Reuse and trust
 
-Verdicts are cached and reused, so a wrong one could spread. An earlier verdict is copied only if its confidence is at least 0.85, at least one source came from a real search, it hasn't expired and it hasn't been superseded (`isReusable` in `lib/types.ts`). Otherwise the claim is checked again and the new verdict replaces the old one.
+Verdicts are cached and reused, so a wrong one could spread. An earlier verdict is copied only if its confidence is at least 0.85, at least one source came from a real search, it hasn't expired, it hasn't been superseded and it doesn't rest only on the answer's own source (`isReusable` in `lib/types.ts`). Otherwise the claim is checked again and the new verdict replaces the old one.
 
 The verifier tags each claim's **volatility**, which sets how long a verdict lasts (`stable`: forever, `slow`: 180 days, `fast`: 3 days), and each error's **importance** (`minor` / `moderate` / `major`). Errors below the chosen level are hidden, left out of the summary and not sent to the model.
 
@@ -201,6 +202,7 @@ lib/text.ts, lib/rehypeClaims.ts  locating quotes and highlighting them in rende
 components/MessageView.tsx  a reply with its highlights and margin notes
 components/ClaimNote.tsx    a margin note and its details
 components/markdown.tsx     how model-written links and images render
+app/globals.css             all styling; sizes, corners and shadows come from the tokens at its top
 test/load.ts, scripts/loadtest.ts  simulated users at scale (npm run loadtest)
 ```
 

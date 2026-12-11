@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { candidateProviders, detectProvider, keyProblem, maskKey } from "../../lib/providers";
+import { article, candidateProviders, detectProvider, keyProblem, maskKey, PROVIDERS } from "../../lib/providers";
 import { isCheckerModel, isMainModel, isOpenRouterModel, modelLabel, providerOf } from "../../lib/models";
 import { isValidTriageModel, triageProvider } from "../../lib/triage";
 import { errorDetail, statusMessage } from "../../lib/sse";
@@ -75,5 +75,15 @@ describe("provider errors", () => {
   it("writes a plain sentence per status", () => {
     assert.match(statusMessage("OpenAI", 401, ""), /didn't accept the API key/);
     assert.match(statusMessage("OpenAI", 418, '{"error":{"message":"teapot"}}'), /\(418\): teapot/);
+  });
+});
+
+describe("article", () => {
+  it("says an Anthropic, an xAI, a Mistral key", () => {
+    const got = Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, article(p.label)]));
+    assert.deepEqual(got, {
+      anthropic: "an", openai: "an", google: "a", xai: "an", mistral: "a", deepseek: "a",
+      alibaba: "an", zai: "a", openrouter: "an", typesafe: "a",
+    });
   });
 });

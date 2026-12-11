@@ -80,6 +80,9 @@ export async function streamAnthropicReply(client: Anthropic, a: Omit<ReplyArgs,
       } else if (event.type === "content_block_delta" && event.delta.type === "thinking_delta" && event.delta.thinking) {
         thinkingLength += event.delta.thinking.length;
         a.onThinking(event.delta.thinking);
+      } else if (event.type === "content_block_delta" && event.delta.type === "citations_delta") {
+        const c = event.delta.citation;
+        if (c.type === "web_search_result_location") a.onCitation?.(c.url);
       } else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
         wroteText ||= !!event.delta.text;
         a.onText(event.delta.text);

@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import type { Claim, Feedback } from "@/lib/types";
-import { FINAL_STATUSES } from "@/lib/types";
+import { FINAL_STATUSES, restsOnAnswerSources } from "@/lib/types";
 import { withTextFragment } from "@/lib/links";
 import { Bold } from "./Bold";
-import { hostname, isPending, statusInfo } from "./status";
+import { hostname, isPending, SAME_SOURCE, statusInfo } from "./status";
 
 interface Props {
   claim: Claim;
@@ -65,6 +65,7 @@ function Vote({ claim, onFeedback }: { claim: Claim; onFeedback: NonNullable<Pro
 // Deliberately brief: cost, models, IDs and related claims live on the claims database page.
 export function ClaimNote({ claim, minor, active, showSources, onSelect, onRecheck, onFeedback }: Props) {
   const pending = isPending(claim.status);
+  const sameSource = restsOnAnswerSources(claim);
   const headline =
     claim.status === "skipped"
       ? `Likely accurate (${Math.round((claim.triageConfidence ?? 0) * 100)}%), so not checked`
@@ -93,6 +94,12 @@ export function ClaimNote({ claim, minor, active, showSources, onSelect, onReche
       <p className={`note__text${active ? "" : " clamp"}`}>
         <Bold text={headline ?? ""} />
       </p>
+      {/* Opened, the note says why in full (below). */}
+      {sameSource && !active && (
+        <span className="note__same" title={SAME_SOURCE}>
+          same source
+        </span>
+      )}
 
       {showSources && !active && claim.sources.length > 0 && (
         <p className="note__hosts" onClick={(e) => e.stopPropagation()}>
@@ -109,6 +116,7 @@ export function ClaimNote({ claim, minor, active, showSources, onSelect, onReche
           {claim.correction && <p className="note__correction">
               <Bold text={claim.correction} />
             </p>}
+          {sameSource && <p className="note__caveat">{SAME_SOURCE}</p>}
           {claim.sources.length > 0 && (
             <ul className="sources">
               {claim.sources.map((src) => (
@@ -116,7 +124,8 @@ export function ClaimNote({ claim, minor, active, showSources, onSelect, onReche
                   <a href={withTextFragment(src.url, src.quote)} target="_blank" rel="noreferrer noopener" title={src.title}>
                     {hostname(src.url)}
                   </a>
-                  {!src.retrieved && <span className="warn"> · not from search</span>}
+                  {!src.retrieved && <span className="warn"> (not from search)</span>}
+                  {src.citedByAnswer && <span className="muted"> (the answer&rsquo;s own source)</span>}
                   {src.quote && <blockquote className="clamp">{src.quote}</blockquote>}
                 </li>
               ))}

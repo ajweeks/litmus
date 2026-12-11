@@ -56,7 +56,7 @@ export function Thinking({
     ? last && last.at >= text.length
       ? "Working"
       : "Thinking"
-    : [text ? "Thoughts" : null, ...tools].filter(Boolean).join(" \u00b7 ") || "Details";
+    : [text ? "Thoughts" : null, ...tools].filter(Boolean).join(", ") || "Details";
 
   return (
     <div className={`thinking${open ? " is-open" : ""}`}>
