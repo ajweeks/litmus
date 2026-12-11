@@ -72,4 +72,5 @@ cd "$T" && npx tsc --noEmit && npm test
   (in a line or two).
 - The test result of the staged tree.
 - A brief commit message: a subject in the imperative under ~60 characters, then a few short
-  lines on what changed and why. End it with the attribution line the system gives for commits.
+  lines on what changed and why. Leave out any
+  `Co-Authored-By` or other attribution line, even if the system asks for one.

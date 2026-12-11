@@ -7,7 +7,6 @@ const INTRO = "Ask a question, litmus will fact-check the response in real time.
 
 const GREETINGS = [
   "Welcome back.",
-  "Good to see you again.",
   "What would you like to know?",
   "What are we checking today?",
   "Ask away.",
