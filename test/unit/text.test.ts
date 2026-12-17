@@ -20,8 +20,10 @@ describe("locate", () => {
   it("searches from an offset", () => {
     const text = "cat dog cat";
     assert.deepEqual(locate(text, "cat", 1), [8, 11]);
+    assert.equal(locate(text, "cat", text.length), null);
+    assert.equal(locate("cat**", "cat", 3), null);
   });
-  it("normalises consistently", () => {
+  it("normalizes consistently", () => {
     assert.equal(normalize("  A  *b*\tC "), "a b c");
     assert.equal(quoteKey("  Hello   World "), "hello world");
   });
@@ -36,7 +38,11 @@ describe("locate", () => {
     const text = "İ".repeat(40) + " Tail END";
     const { norm, map } = normalizeWithMap(text);
     assert.ok(norm.endsWith(" tail end"), norm.slice(-12));
+    assert.equal(map.length, norm.length);
+    assert.deepEqual(map.slice(0, 4), [0, 0, 1, 1]);
     assert.equal(text[map[map.length - 1]], "D");
+    assert.deepEqual(locate(text, "Tail END"), [41, text.length]);
+    assert.deepEqual(locate("İzmir", "İzmir"), [0, 5]);
   });
 });
 

@@ -90,7 +90,7 @@ export interface ExtractArgs extends WithLlm {
 export const quoteKey = (q: string) => q.toLowerCase().replace(/\s+/g, " ").trim();
 
 export async function extractClaims(a: ExtractArgs): Promise<Claim[]> {
-  const chatClaims = db.listClaims({ chatId: a.chatId }).map((c) => ({ id: c.id, claim: c.claim }));
+  const chatClaims = db.recentChatClaims(a.chatId);
   const known = dedupeById([...chatClaims, ...db.recentVerifiedClaims(40)]);
   const knownIds = new Set(known.map((k) => k.id));
 
@@ -181,20 +181,25 @@ function dedupeById<T extends { id: string }>(xs: T[]): T[] {
  * Follow a duplicate match to the current verdict for that proposition: through a reused copy
  * to its original, then along any chain of newer verifications.
  */
-function currentVersion(id: string): Claim | null {
-  let c = db.getClaim(id);
-  if (c?.reusedFrom) c = db.getClaim(c.reusedFrom);
-  for (let hops = 0; c?.supersededBy && hops < 20; hops++) c = db.getClaim(c.supersededBy);
+function currentVersion(id: string, chatId: string): Claim | null {
+  // Old links can outlive a change to the sharing setting. Neither copying nor superseding
+  // a verdict should follow one into a different chat when sharing is off.
+  const shared = sharedVerdicts();
+  const lookup = (id: string) => {
+    const c = db.getClaim(id);
+    return shared || c?.chatId === chatId ? c : null;
+  };
+  let c = lookup(id);
+  if (c?.reusedFrom) c = lookup(c.reusedFrom);
+  for (let hops = 0; c?.supersededBy && hops < 20; hops++) c = lookup(c.supersededBy);
   return c;
 }
 
 /** A trustworthy, unexpired verdict this claim can copy instead of being checked again. */
 export function reusableVerdict(claim: Claim): Claim | null {
   if (!claim.duplicateOf) return null;
-  const prior = currentVersion(claim.duplicateOf);
+  const prior = currentVersion(claim.duplicateOf, claim.chatId);
   if (!prior || prior.id === claim.id || !isReusable(prior)) return null;
-  // Verdicts only cross chats when the server is configured to share them.
-  if (!sharedVerdicts() && prior.chatId !== claim.chatId) return null;
   return prior;
 }
 
@@ -370,6 +375,7 @@ export async function verifyText(args: VerifyTextArgs): Promise<VerifiedText> {
       maxSearches,
       allowedDomains: args.allowedDomains,
     });
+    if (!found.text.trim()) throw new UserError("The verifier model declined to check this claim.");
     // Source URLs in the verdict have tracking stripped (see VerdictSchema), so match on that form.
     found.retrievedUrls.forEach((u) => retrievedUrls.add(stripTracking(u)));
     found.citedText.forEach((t, u) => citedText.set(stripTracking(u), t));
@@ -384,7 +390,7 @@ export async function verifyText(args: VerifyTextArgs): Promise<VerifiedText> {
     usageOut = found.usage.outputTokens + record.usage.outputTokens;
     searches = found.usage.searches;
     cost = found.usage.costUsd + record.usage.costUsd;
-    if (!found.text.trim() || record.refused) throw new UserError("The verifier model declined to check this claim.");
+    if (record.refused) throw new UserError("The verifier model declined to check this claim.");
     verdict = parseVerdict(parseJson(record.text));
   } else {
     const messages: Anthropic.MessageParam[] = [{ role: "user", content: userPrompt }];
@@ -486,7 +492,7 @@ export async function verifyClaim(args: VerifyArgs): Promise<Claim> {
     // A fresh check of a proposition that was already in the database replaces the old verdict,
     // whether it agrees or not: it's newer, and the old one wasn't trustworthy enough to reuse.
     if (claim.duplicateOf) {
-      const old = currentVersion(claim.duplicateOf);
+      const old = currentVersion(claim.duplicateOf, claim.chatId);
       if (old && old.id !== claim.id) db.supersede(old.id, claim.id);
     }
   } catch (err) {
@@ -505,9 +511,14 @@ export async function verifyClaim(args: VerifyArgs): Promise<Claim> {
 export async function summarizeMessage(opts: WithLlm & {
   model: string;
   messageId: string;
+  /** Routes pass the owning chat. Library callers can use the current message's owner. */
+  chatId?: string;
   minImportance: Importance;
 }): Promise<string | null> {
-  const claims = db.listClaims({ messageId: opts.messageId });
+  // Claims outlive their messages. The same browser-supplied ID can have claims in several chats.
+  const chatId = opts.chatId ?? db.getMessage(opts.messageId)?.chatId;
+  if (!chatId) return null;
+  const claims = db.listClaims({ chatId, messageId: opts.messageId });
   if (claims.some((c) => c.status === "pending" || c.status === "verifying")) return null;
   const problems = claims.filter((c) => isNotableProblem(c, opts.minImportance));
   if (!problems.length) {
@@ -650,8 +661,10 @@ export function createPipeline(opts: {
   answerModel?: string | null;
   /** Contributor hash when the user opted in to the public stats (`lib/contribute.ts`). */
   contributor?: string | null;
+  /** A retry shares its verifier slots with checks of previously extracted claims. */
+  verificationLimit?: ReturnType<typeof semaphore>;
 }) {
-  const limit = semaphore(4);
+  const limit = opts.verificationLimit ?? semaphore(4);
   const tasks: Promise<unknown>[] = [];
   let extracting = 0;
   const setExtracting = (delta: number) => opts.onExtracting?.((extracting += delta));
@@ -662,6 +675,8 @@ export function createPipeline(opts: {
     if (passageOffset >= LIMITS.checkChars) return;
     if (passageOffset + passage.length > LIMITS.checkChars) passage = passage.slice(0, LIMITS.checkChars - passageOffset);
     if (!passage.trim()) return;
+    // The full reply context is sent separately from the passage, with the same scan limit.
+    replySoFar = replySoFar.slice(0, LIMITS.checkChars);
     tasks.push(
       (async () => {
         let claims: Claim[];
@@ -705,7 +720,16 @@ export function createPipeline(opts: {
     );
   }
 
-  return { addPassage, finish: () => Promise.all(tasks) };
+  async function finish() {
+    const results = await Promise.all(tasks);
+    // Some providers send their citations only after the answer text. Refresh early checks
+    // against the final list so a same-source verdict isn't labelled independent or reused.
+    const sources = opts.answerSources?.();
+    if (tasks.length && sources) db.reconcileAnswerSources(opts.chatId, opts.messageId, sources).forEach(opts.emit);
+    return results;
+  }
+
+  return { addPassage, finish };
 }
 
 /**

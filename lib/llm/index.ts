@@ -64,8 +64,16 @@ export class Llm {
 
   anthropic(): Anthropic {
     // Every Claude call goes through this fetch, so the key's status is seen however it's used.
-    this.client ??= new Anthropic({
+    if (this.client) return this.client;
+    // The SDK reads the host's base URL, logging level and custom headers even with an explicit
+    // API key. Keep browser requests separate from any SDK configuration on the server. An
+    // undefined default overrides the matching environment entry without changing SDK headers.
+    const hostHeaders = (process.env.ANTHROPIC_CUSTOM_HEADERS ?? "").split("\n").filter((line) => line.includes(":"));
+    this.client = new Anthropic({
       apiKey: this.require("claude-haiku-5-5"),
+      baseURL: "https://api.anthropic.com",
+      logLevel: "warn",
+      defaultHeaders: Object.fromEntries(hostHeaders.map((line) => [line.split(":", 1)[0].trim(), undefined])),
       maxRetries: 3,
       fetch: async (url, init) => {
         const res = await fetch(url, init);

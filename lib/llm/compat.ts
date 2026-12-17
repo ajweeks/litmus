@@ -4,8 +4,9 @@
 // reply). DeepSeek has no built-in search in chat, but sells Search and Fetch endpoints on the same
 // key, so it gets them as ordinary function tools that this module runs between turns.
 
-import { priceOf } from "../models";
 import { UserError } from "../errors";
+import { isHttpUrl } from "../links";
+import { priceOf } from "../models";
 import { providerFetch, readSse } from "../sse";
 import type { ToolActivity } from "../types";
 import type { CompleteArgs, CompleteResult, ReplyArgs, ReplyResult, ResearchArgs, ResearchResult, Usage } from "./types";
@@ -99,46 +100,50 @@ interface ToolRun {
   output: string;
   /** URLs and their verbatim text, for the verifier. */
   pages: { url: string; text: string }[];
-  costUsd: number;
+  usage: Usage;
 }
 
 async function runDeepSeekTool(key: string, call: ToolCall, at: number): Promise<ToolRun> {
-  let args: { query?: string; url?: string } = {};
+  let query = "";
+  let url = "";
   try {
-    args = JSON.parse(call.function.arguments || "{}");
+    const args = JSON.parse(call.function.arguments || "{}");
+    if (typeof args?.query === "string") query = args.query.trim().slice(0, 128);
+    if (typeof args?.url === "string") url = args.url.trim();
   } catch {
     // Malformed arguments: report the error back to the model below.
   }
   try {
     if (call.function.name === "web_search") {
-      const query = (args.query ?? "").slice(0, 128);
+      if (!query) throw new Error("web_search requires a query.");
       const res = await post("deepseek", key, "https://api.deepseek.com/v1/tools/search", { query, count: 8 });
       const results = ((await res.json()).results ?? []) as WebResult[];
       return {
         activity: { kind: "search", label: query, results: results.map((r) => ({ title: r.title ?? "", url: r.url ?? "" })), at },
         output: JSON.stringify(results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet ?? r.summary }))),
         pages: results.flatMap((r) => (r.url ? [{ url: r.url, text: r.snippet ?? "" }] : [])),
-        costUsd: SEARCH_USD.deepseek,
+        usage: { ...NO_USAGE, searches: 1, costUsd: SEARCH_USD.deepseek },
       };
     }
-    if (call.function.name === "web_fetch" && args.url) {
-      const res = await post("deepseek", key, "https://api.deepseek.com/v1/tools/fetch", { url: args.url });
+    if (call.function.name === "web_fetch") {
+      if (!isHttpUrl(url)) throw new Error("web_fetch requires a web URL.");
+      const res = await post("deepseek", key, "https://api.deepseek.com/v1/tools/fetch", { url });
       const page = (await res.json()) as { title?: string; content?: string };
       const text = (page.content ?? "").slice(0, 40_000);
       return {
-        activity: { kind: "fetch", label: args.url, at },
-        output: `# ${page.title ?? args.url}\n\n${text}`,
-        pages: [{ url: args.url, text }],
-        costUsd: FETCH_USD,
+        activity: { kind: "fetch", label: url, at },
+        output: `# ${page.title ?? url}\n\n${text}`,
+        pages: [{ url, text }],
+        usage: { ...NO_USAGE, costUsd: FETCH_USD },
       };
     }
     throw new Error(`Unknown tool ${call.function.name}`);
   } catch (err) {
     return {
-      activity: { kind: call.function.name === "web_fetch" ? "fetch" : "search", label: args.url ?? args.query ?? "", at },
+      activity: call.function.name === "web_fetch" ? { kind: "fetch", label: url, at } : { kind: "search", label: query, at },
       output: `Error: ${err instanceof Error ? err.message : String(err)}`,
       pages: [],
-      costUsd: 0,
+      usage: NO_USAGE,
     };
   }
 }
@@ -179,8 +184,10 @@ export async function streamCompatReply(provider: CompatProvider, a: ReplyArgs):
   let wroteText = false;
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
+    // A tool call in the last round would cost money without ever reaching the model.
+    const tools = a.tools && round < MAX_ROUNDS - 1;
     const res = await post(provider, a.key, CHAT_URL[provider], {
-      ...requestBody(provider, a.model, messages, a.tools, "high"),
+      ...requestBody(provider, a.model, messages, tools, "high"),
       stream: true,
       ...(provider !== "zai" ? { stream_options: { include_usage: true } } : {}),
     });
@@ -230,6 +237,7 @@ export async function streamCompatReply(provider: CompatProvider, a: ReplyArgs):
     a.onUsage?.(usage);
     if (finish === "sensitive") return { usage, refused: !wroteText };
     if (finish !== "tool_calls" || provider !== "deepseek" || !calls.length) break;
+    if (!tools) throw new UserError("DeepSeek requested more tools instead of answering.");
 
     // Run the searches and fetches, then let the model continue with their results.
     // DeepSeek needs its reasoning sent back within a tool-using turn.
@@ -238,8 +246,9 @@ export async function streamCompatReply(provider: CompatProvider, a: ReplyArgs):
     runs.forEach((r, i) => {
       activity.push(r.activity);
       messages.push({ role: "tool", tool_call_id: calls[i].id, content: r.output });
-      usage = addUsage(usage, { ...NO_USAGE, searches: r.activity.kind === "search" ? 1 : 0, costUsd: r.costUsd });
+      usage = addUsage(usage, r.usage);
     });
+    a.onUsage?.(usage);
     a.onActivity(activity);
   }
   return { usage, refused: false };
@@ -285,7 +294,9 @@ export async function researchCompat(provider: "deepseek" | "zai", a: ResearchAr
   let toolCalls = 0;
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const res = await post(provider, a.key, CHAT_URL[provider], requestBody(provider, a.model, messages, toolCalls < a.maxSearches, "low"));
+    const remaining = a.maxSearches - toolCalls;
+    const tools = remaining > 0 && round < MAX_ROUNDS - 1;
+    const res = await post(provider, a.key, CHAT_URL[provider], requestBody(provider, a.model, messages, tools, "low"));
     const body = (await res.json()) as CompletionBody;
     usage = addUsage(usage, toUsage(a.model, body.usage));
     if (body.web_search?.length) {
@@ -295,14 +306,21 @@ export async function researchCompat(provider: "deepseek" | "zai", a: ResearchAr
     const msg = body.choices?.[0]?.message;
     if (!msg?.tool_calls?.length || provider !== "deepseek") return { text: msg?.content ?? "", retrievedUrls, citedText, usage };
 
-    messages.push({ role: "assistant", content: msg.content ?? "", reasoning_content: msg.reasoning_content, tool_calls: msg.tool_calls });
-    const runs = await Promise.all(msg.tool_calls.map((c) => runDeepSeekTool(a.key, c, 0)));
-    runs.forEach((r, i) => {
-      toolCalls++;
+    if (!tools) break;
+
+    // DeepSeek can request several tools at once. Cap the batch before starting any requests,
+    // but send a matching result for every call so the next round has a valid history.
+    const calls = msg.tool_calls;
+    messages.push({ role: "assistant", content: msg.content ?? "", reasoning_content: msg.reasoning_content, tool_calls: calls });
+    const runs = await Promise.all(calls.slice(0, remaining).map((c) => runDeepSeekTool(a.key, c, 0)));
+    toolCalls += runs.length;
+    for (const [i, call] of calls.entries()) {
+      const r = runs[i];
+      messages.push({ role: "tool", tool_call_id: call.id, content: r?.output ?? "Tool limit reached. Answer with the results so far." });
+      if (!r) continue;
       r.pages.forEach((p) => cite(p.url, p.text));
-      messages.push({ role: "tool", tool_call_id: msg.tool_calls![i].id, content: r.output });
-      usage = addUsage(usage, { ...NO_USAGE, searches: r.activity.kind === "search" ? 1 : 0, costUsd: r.costUsd });
-    });
+      usage = addUsage(usage, r.usage);
+    }
   }
   throw new UserError(`${LABEL[provider]} kept searching without answering.`);
 }

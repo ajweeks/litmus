@@ -47,23 +47,24 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const held = beginChatWork(req, payload);
   if (held instanceof Response) return held;
   try {
-    const message = db.getMessage(claim.messageId);
+    const message = db.getMessage(claim.messageId, claim.chatId);
+    if (message?.role !== "assistant") return jsonError("Invalid chat.");
     const result = await runStoppable(payload.chat.id, async () => {
       // What the user had asked by the time of the answer, as for the first check.
-      const asked = payload.messages.filter((m) => !message || m.createdAt <= message.createdAt);
+      const asked = payload.messages.filter((m) => m.createdAt <= message.createdAt);
       const questions = userQuestions(asked);
       const question = questions[questions.length - 1] ?? "";
       const focus = await focusQuestion({ llm, model, messageId: claim.messageId, questions });
-      const context = checkContext({ question, focus, excerpt: message?.content.slice(0, 4000) ?? "", askedAt: questionAskedAt(asked) });
+      const context = checkContext({ question, focus, excerpt: message.content.slice(0, 4000), askedAt: questionAskedAt(asked) });
       // The pages the answer relied on, from the browser's copy of it, plus any it links to.
       const sent = payload.messages.find((m) => m.id === claim.messageId);
-      const sources = answerSources({ cited: sent?.cited, content: message?.content ?? "" });
+      const sources = answerSources({ cited: sent?.cited, content: message.content });
       const result = await verifyClaim({ llm, model, claim, context, force: true, answerSources: sources });
       // The verdict changed, so the message's digest may be stale.
-      await summarizeMessage({ llm, model, messageId: claim.messageId, minImportance });
+      await summarizeMessage({ llm, model, chatId: claim.chatId, messageId: claim.messageId, minImportance });
       return result;
     });
-    return Response.json({ claim: result, message: db.getMessage(claim.messageId), keyStatus: llm.statuses() });
+    return Response.json({ claim: result, message: db.getMessage(claim.messageId, claim.chatId), keyStatus: llm.statuses() });
   } catch (err) {
     return jsonError(describeError(err), 502);
   } finally {

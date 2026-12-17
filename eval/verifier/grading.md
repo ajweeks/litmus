@@ -13,7 +13,7 @@ Recorded on every case: cost (tokens × list price), latency, web searches, sour
 
 Choices I made, which you can change:
 - **No importance-match metric.** A real error flagged "major" when the case says "moderate" still counts as caught, because both are shown.
-- **`correct` is reported but isn't the headline.** For the user, what matters is what appears on screen, and some verdict pairs (refuted vs partially_supported) are matters of judgement.
+- **`correct` is reported but isn't the headline.** For the user, what matters is what appears on screen, and some verdict pairs (refuted vs partially_supported) are matters of judgment.
 - **Unverifiable cases count as "should stay quiet"**, so flagging an unknowable claim as an error counts against the verifier.
 
 ## Running it

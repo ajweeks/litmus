@@ -24,7 +24,7 @@ export function proxy(req: NextRequest) {
   if (OPEN.has(pathname) || hasAccess(req)) return NextResponse.next();
   if (pathname.startsWith("/api/")) return unauthorized();
   const login = new URL("/login", req.url);
-  if (pathname !== "/") login.searchParams.set("next", pathname + search);
+  if (pathname !== "/" || search) login.searchParams.set("next", pathname + search);
   return NextResponse.redirect(login);
 }
 

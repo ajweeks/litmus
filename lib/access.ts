@@ -59,7 +59,7 @@ function safeEqual(a: string, b: string): boolean {
 
 /** A new session token (`id.expiry.signature`) and its lifetime in seconds. */
 export function newSession(now = Date.now()): { token: string; maxAge: number } {
-  const ms = sessionMs();
+  const ms = Math.floor(sessionMs());
   const body = `${crypto.randomBytes(16).toString("hex")}.${now + ms}`;
   return { token: `${body}.${sign(body)}`, maxAge: Math.floor(ms / 1000) };
 }
@@ -67,7 +67,9 @@ export function newSession(now = Date.now()): { token: string; maxAge: number } 
 /** Whether a token is one this server signed and hasn't expired. */
 export function validSession(token: string | null | undefined, now = Date.now()): boolean {
   if (!token || token.length > 200) return false;
-  const [id, exp, sig] = token.split(".");
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  const [id, exp, sig] = parts;
   if (!id || !exp || !sig || !safeEqual(sig, sign(`${id}.${exp}`))) return false;
   return Number(exp) > now;
 }
@@ -133,14 +135,20 @@ export async function signIn(req: Request, body: Record<string, unknown>, now = 
   if (!cfg.gated) return { status: 200 };
   const ip = clientAddress(req);
   prune(now);
-  const f = failures.get(ip);
-  if (f && f.count >= MAX_FAILURES) return { status: 429, error: "Too many attempts. Try again in 15 minutes." };
+  const locked = () => (failures.get(ip)?.count ?? 0) >= MAX_FAILURES;
+  const lockout = { status: 429, error: "Too many attempts. Try again in 15 minutes." };
+  if (locked()) return lockout;
   const fail = (error: string): SignInResult => {
-    failures.set(ip, { count: (f?.count ?? 0) + 1, until: now + LOCKOUT_MS });
+    const current = failures.get(ip);
+    failures.set(ip, { count: (current?.count ?? 0) + 1, until: Math.max(current?.until ?? 0, now + LOCKOUT_MS) });
     return { status: 403, error };
   };
-  // Captcha first, so each password guess costs a solved challenge.
-  if (cfg.captchaSiteKey && !(await verifyCaptcha(body.captcha, ip))) return fail("The captcha check failed. Try again.");
+  if (cfg.captchaSiteKey) {
+    // Other attempts can finish while Turnstile answers. Recheck before testing the password.
+    const passed = await verifyCaptcha(body.captcha, ip);
+    if (locked()) return lockout;
+    if (!passed) return fail("The captcha check failed. Try again.");
+  }
   if (cfg.password) {
     const given = typeof body.password === "string" ? body.password : "";
     if (!safeEqual(given, process.env.ACCESS_PASSWORD!)) return fail("Wrong password.");

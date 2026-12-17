@@ -1,13 +1,15 @@
 "use client";
 
 import type { ChatDetail, Claim, Feedback, Settings, StreamEvent } from "./types";
+import { storageIssue, storageWarning } from "./storageWarnings";
 import { DEFAULT_SETTINGS } from "./types";
 import { clearAll as clearChats } from "./chatStore";
-import { isCheckerModel, isMainModel } from "./models";
+import { isCheckerModel, isMainModel, providerOf } from "./models";
+import { triageProvider } from "./triage";
 import type { ApiKeys, Provider } from "./providers";
 import { PROVIDER_IDS, enabledKeys } from "./providers";
 
-// API keys live only in this browser's localStorage and are sent with each request.
+// API keys live in this browser's localStorage. Each request gets only the keys it uses.
 const KEYS_STORAGE = "factcheck.keys";
 // Single-key storage from before multi-provider support; read once and folded into KEYS_STORAGE.
 const LEGACY_KEYS: [string, Provider][] = [
@@ -16,10 +18,19 @@ const LEGACY_KEYS: [string, Provider][] = [
 ];
 const SETTINGS_STORAGE = "factcheck.settings";
 
+// If a write fails, keep the current tab consistent with Settings. Never fall back to
+// using a previously saved API key after the user replaced or removed it.
+const unsaved = new Map<string, string | null>();
+const LOCAL_WARNING = "Browser storage is unavailable or full. Keys and settings may revert after reload. Allow site storage or free up space.";
+
 function read(key: string): string | null {
+  if (unsaved.has(key)) return unsaved.get(key)!;
   try {
-    return localStorage.getItem(key);
+    const value = localStorage.getItem(key);
+    storageIssue(key, null);
+    return value;
   } catch {
+    if (typeof window !== "undefined") storageIssue(key, LOCAL_WARNING);
     return null;
   }
 }
@@ -29,8 +40,12 @@ function write(key: string, value: string | null) {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
   } catch {
-    // Storage blocked (private mode etc.); settings just won't persist.
+    unsaved.set(key, value);
+    storageIssue(key, LOCAL_WARNING);
+    return;
   }
+  unsaved.delete(key);
+  storageIssue(key, null);
 }
 
 export function loadKeys(): ApiKeys {
@@ -44,7 +59,7 @@ export function loadKeys(): ApiKeys {
   if (legacy.length) {
     for (const [name, provider] of legacy) keys[provider] ||= read(name)!;
     saveKeys(keys);
-    legacy.forEach(([name]) => write(name, null));
+    if (!unsaved.has(KEYS_STORAGE)) legacy.forEach(([name]) => write(name, null));
   }
   // Drop keys for providers that are no longer supported (NVIDIA was removed), so none linger unseen.
   const known = Object.fromEntries(Object.entries(keys).filter(([p]) => (PROVIDER_IDS as string[]).includes(p)));
@@ -97,11 +112,19 @@ export function isFirstVisit(): boolean {
   return firstVisitThisLoad;
 }
 
-/** One header per stored, switched-on key: x-key-anthropic, x-key-openai, ... */
-export function authHeaders(): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(enabledKeys(loadKeys(), loadSettings().disabledKeys)).map(([p, k]) => [`x-key-${p}`, k!]),
-  );
+/**
+ * Limit keys to the providers this request uses. Library callers that omit settings
+ * keep the original behaviour of getting every enabled provider.
+ */
+export function authHeaders(settings?: Settings, job: "chat" | "extract" | "verify" = "chat"): Record<string, string> {
+  const providers = new Set(settings ? [providerOf(settings.checkerModel)] : PROVIDER_IDS);
+  if (settings && job === "chat") providers.add(providerOf(settings.mainModel));
+  if (job !== "verify" && settings?.triageModel && !settings.contribute)
+    providers.add(triageProvider(settings.triageModel));
+
+  // Also honour keys switched off in another tab since this one loaded.
+  const keys = enabledKeys(loadKeys(), [...(settings?.disabledKeys ?? []), ...loadSettings().disabledKeys]);
+  return Object.fromEntries([...providers].filter((p) => keys[p]).map((p) => [`x-key-${p}`, keys[p]!]));
 }
 
 /** Forget this browser's keys and settings, and optionally every saved chat. */
@@ -109,6 +132,7 @@ export async function clearLocalData(opts: { chats: boolean }) {
   for (const k of [KEYS_STORAGE, SETTINGS_STORAGE, SIDEBAR_STORAGE, KEY_FAILURES_STORAGE, VISITED_STORAGE, ...LEGACY_KEYS.map(([name]) => name)])
     write(k, null);
   if (opts.chats) await clearChats();
+  return !storageWarning(opts.chats);
 }
 
 /**
@@ -159,16 +183,22 @@ export async function stopChats(chatIds: string[]): Promise<void> {
   if (!chatIds.length) return;
   await fetch("/api/stop", {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chatIds }),
     keepalive: true,
   }).catch(() => {});
 }
 
-async function streamEvents(url: string, body: object, onEvent: (e: StreamEvent) => void, signal?: AbortSignal) {
+async function streamEvents(
+  url: "/api/chat" | "/api/check",
+  body: { settings: Settings; reextract?: boolean },
+  onEvent: (e: StreamEvent) => void,
+  signal?: AbortSignal,
+) {
+  const job = url === "/api/chat" ? "chat" : body.reextract ? "extract" : "verify";
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
+    headers: { "Content-Type": "application/json", ...authHeaders(body.settings, job) },
     body: JSON.stringify(body),
     signal,
   });
@@ -180,10 +210,11 @@ async function streamEvents(url: string, body: object, onEvent: (e: StreamEvent)
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
+  let ended = false;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
+    buf += decoder.decode(value, { stream: !done });
+    if (done && buf) buf += "\n";
     let nl: number;
     while ((nl = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, nl).trim();
@@ -195,9 +226,15 @@ async function streamEvents(url: string, body: object, onEvent: (e: StreamEvent)
       } catch {
         continue; // A damaged line shouldn't lose the rest of the stream.
       }
-      if (event && typeof event.type === "string") onEvent(event);
+      if (event && typeof event.type === "string") {
+        if (event.type === "end") ended = true;
+        onEvent(event);
+      }
     }
+    if (done) break;
   }
+  // Both routes always send an end event. A proxy can close a truncated stream cleanly.
+  if (!ended) throw new Error("The connection closed before the reply or its checks finished.");
 }
 
 /** The current state of these claims, for catching up after a reload or dropped connection. Null if the request failed. */

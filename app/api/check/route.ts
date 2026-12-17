@@ -7,6 +7,7 @@ import {
   focusQuestion,
   questionAskedAt,
   quoteKey,
+  semaphore,
   summarizeMessage,
   triageConfig,
   userQuestions,
@@ -17,7 +18,6 @@ import { llmFromRequest } from "@/lib/llm";
 import { isMainModel } from "@/lib/models";
 import { ndjsonResponse } from "@/lib/ndjson";
 import { beginChatWork, parseChat } from "@/lib/session";
-import type { Claim } from "@/lib/types";
 import { hasAccess, unauthorized } from "@/lib/access";
 import { runStoppable } from "@/lib/stop";
 import { contributorOf, effectiveSettings } from "@/lib/contribute";
@@ -53,6 +53,11 @@ export async function POST(req: Request) {
 
   const chatId = payload.chat.id;
   const messageId = target.id;
+  // An import never overwrites a live message owned by a different chat.
+  if (db.getMessage(messageId, chatId)?.role !== "assistant") {
+    held.release();
+    return jsonError("Invalid chat.");
+  }
   const text = target.content;
   // What the user had asked by the time of this answer (their own messages, not correction requests).
   const asked = payload.messages.filter((m) => m.createdAt <= target.createdAt);
@@ -75,10 +80,12 @@ export async function POST(req: Request) {
 
       // Claims whose own check failed: verify them again.
       const context = checkContext({ question, focus: await focus, excerpt: text.slice(0, 4000), askedAt });
+      const verificationLimit = semaphore(4);
       for (const c of failed) {
-        send({ type: "claim", claim: { ...c, status: "verifying", error: null } });
         work.push(
-          verifyClaim({ llm, model: settings.checkerModel, claim: c, context, force: true, answerSources: sources }).then((done: Claim) => {
+          verificationLimit(async () => {
+            send({ type: "claim", claim: { ...c, status: "verifying", error: null } });
+            const done = await verifyClaim({ llm, model: settings.checkerModel, claim: c, context, force: true, answerSources: sources });
             send({ type: "claim", claim: done });
             if (done.status === "error" && done.error) report(`Couldn't check a claim. ${done.error}`);
           }),
@@ -89,6 +96,7 @@ export async function POST(req: Request) {
       if (body.reextract === true) {
         const pipeline = createPipeline({
           llm,
+          verificationLimit,
           model: settings.checkerModel,
           strictness: settings.strictness,
           triage: triageConfig(llm, settings),
@@ -114,8 +122,8 @@ export async function POST(req: Request) {
       }
 
       await Promise.all(work);
-      await summarizeMessage({ llm, model: settings.checkerModel, messageId, minImportance: settings.minImportance });
-      const done = db.getMessage(messageId);
+      await summarizeMessage({ llm, model: settings.checkerModel, chatId, messageId, minImportance: settings.minImportance });
+      const done = db.getMessage(messageId, chatId);
       if (done) send({ type: "summary", message: done });
     }),
     held.release,

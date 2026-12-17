@@ -6,7 +6,8 @@
 //
 // If IndexedDB is unavailable (some private windows), chats still work but last only for the tab.
 
-import type { ChatDetail, ChatSummary, Claim } from "./types";
+import { storageIssue } from "./storageWarnings";
+import type { ChatDetail, ChatMessage, ChatSummary, Claim } from "./types";
 
 // Storage names keep the project's old name so existing chats, keys and settings carry over.
 const DB_NAME = "factcheck";
@@ -25,7 +26,11 @@ function openDb(): Promise<IDBDatabase | null> {
     try {
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "chat.id" });
-      req.onsuccess = () => resolve(req.result);
+      req.onblocked = () => storageIssue("chats.open", "Chat storage is blocked. Close other Litmus tabs to finish opening it.");
+      req.onsuccess = () => {
+        storageIssue("chats.open", null);
+        resolve(req.result);
+      };
       req.onerror = () => resolve(null);
     } catch {
       resolve(null);
@@ -33,7 +38,10 @@ function openDb(): Promise<IDBDatabase | null> {
   });
 }
 let dbPromise: Promise<IDBDatabase | null> | null = null;
-const db = () => (dbPromise ??= openDb());
+const db = () => (dbPromise ??= openDb().then((d) => {
+  if (!d) storageIssue("chats.open", "Chat storage is unavailable. Copy important messages before leaving this tab.");
+  return d;
+}));
 
 function notify() {
   version++;
@@ -46,12 +54,17 @@ export function load(): Promise<void> {
     const d = await db();
     if (!d) return;
     const all = await new Promise<ChatDetail[]>((resolve) => {
-      try {
-        const req = d.transaction(STORE).objectStore(STORE).getAll();
-        req.onsuccess = () => resolve(req.result as ChatDetail[]);
-        req.onerror = () => resolve([]);
-      } catch {
+      const failed = () => {
+        storageIssue("chats.load", "Couldn't load saved chats. Allow site storage and try again.");
         resolve([]);
+      };
+      try {
+        const tx = d.transaction(STORE);
+        const req = tx.objectStore(STORE).getAll();
+        tx.oncomplete = () => resolve(req.result as ChatDetail[]);
+        tx.onabort = failed;
+      } catch {
+        failed();
       }
     });
     // Anything already changed in this tab wins over what was on disk.
@@ -66,16 +79,25 @@ async function flush() {
   dirty.clear();
   const d = await db();
   if (!d || !ids.length) return;
+  const failed = () => {
+    // Retry the latest state on the next change, without spinning while storage is full.
+    ids.forEach((id) => dirty.add(id));
+    storageIssue("chats.write", "Chat changes couldn't be saved. Copy important messages before reloading. Deleted chats may return.");
+  };
   try {
     const tx = d.transaction(STORE, "readwrite");
+    tx.onabort = failed;
     const store = tx.objectStore(STORE);
     for (const id of ids) {
       const c = cache.get(id);
       if (c) store.put(c);
       else store.delete(id);
     }
-  } catch (err) {
-    console.error("Couldn't save chats:", err);
+    tx.oncomplete = () => {
+      if (!dirty.size) storageIssue("chats.write", null);
+    };
+  } catch {
+    failed();
   }
 }
 
@@ -114,6 +136,29 @@ export function updateChat(id: string, fn: (d: ChatDetail) => ChatDetail, create
   notify();
 }
 
+/**
+ * Only starting a reply can create a chat. Late events and cleanup must leave a chat
+ * deleted if the user removed it while the answer or its checks were streaming.
+ */
+export function startReply(chat: ChatSummary, now: number, pending?: ChatMessage) {
+  const { id } = chat;
+  updateChat(id, (d) => ({
+    ...d,
+    chat: { ...d.chat, updatedAt: now },
+    messages: pending ? [...d.messages, pending] : d.messages,
+  }), chat);
+  const update = (fn: (d: ChatDetail) => ChatDetail) => updateChat(id, fn);
+
+  // Even the server's final message is a patch. An earlier extraction error may already
+  // have set checkFailed, which only exists in the browser and enables Retry.
+  const patchMessage = (messageId: string, patch: (m: ChatMessage) => Partial<ChatMessage>) =>
+    update((d) => ({
+      ...d,
+      messages: d.messages.map((m) => (m.id === messageId ? { ...m, ...patch(m) } : m)),
+    }));
+  return { update, patchMessage };
+}
+
 /** Delete every chat in this browser. */
 export async function clearAll() {
   cache.clear();
@@ -123,10 +168,19 @@ export async function clearAll() {
   const d = await db();
   await new Promise<void>((resolve) => {
     try {
-      const tx = d!.transaction(STORE, "readwrite");
+      if (!d) return resolve();
+      const tx = d.transaction(STORE, "readwrite");
       tx.objectStore(STORE).clear();
-      tx.oncomplete = tx.onerror = () => resolve();
+      tx.oncomplete = () => {
+        for (const key of ["chats.load", "chats.write", "chats.clear"]) storageIssue(key, null);
+        resolve();
+      };
+      tx.onabort = failed;
     } catch {
+      failed();
+    }
+    function failed() {
+      storageIssue("chats.clear", "Couldn't erase saved chats. Clear site data in your browser.");
       resolve();
     }
   });

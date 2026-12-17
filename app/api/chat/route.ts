@@ -83,9 +83,9 @@ export async function POST(req: Request) {
       model: null,
     });
     systemMessage = null;
-    const pending = db.unsentCorrections(chat.id, settings.minImportance);
+    const pending = settings.queueCorrections || correctionRequest ? db.unsentCorrections(chat.id, settings.minImportance) : [];
     pendingIds = pending.map((c) => c.id);
-    if (pending.length && (settings.queueCorrections || correctionRequest)) {
+    if (pending.length) {
       systemMessage = db.addMessage({
         chatId: chat.id,
         role: "system",
@@ -209,7 +209,7 @@ export async function POST(req: Request) {
         if (activity.length) db.setActivity(assistant.id, activity);
         const sources = sourcesSoFar();
         if (sources.length) db.setCited(assistant.id, sources);
-        send({ type: "message_done", message: db.getMessage(assistant.id) ?? { ...assistant, content: text } });
+        send({ type: "message_done", message: db.getMessage(assistant.id, chat.id) ?? { ...assistant, content: text } });
         // A refusal placeholder has nothing to check.
         const range = text === DECLINED ? null : chunker.rest(text);
         if (range) pipeline.addPassage(text.slice(...range), range[0], text);
@@ -229,8 +229,10 @@ export async function POST(req: Request) {
       // Claims are extracted while the reply streams, before the provider says which model answered.
       if (answeredBy) db.setAnswerModel(chat.id, assistant.id, answeredBy);
       if (text) {
-        await summarizeMessage({ llm, model: settings.checkerModel, messageId: assistant.id, minImportance: settings.minImportance });
-        const done = db.getMessage(assistant.id);
+        await summarizeMessage({
+          llm, model: settings.checkerModel, chatId: chat.id, messageId: assistant.id, minImportance: settings.minImportance,
+        });
+        const done = db.getMessage(assistant.id, chat.id);
         if (done) send({ type: "summary", message: done });
       }
     }),

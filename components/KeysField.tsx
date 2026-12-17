@@ -6,7 +6,7 @@ import type { ApiKeys, Provider } from "@/lib/providers";
 import { PROVIDER_IDS, PROVIDERS, candidateProviders, detectProvider, keyProblem, maskKey } from "@/lib/providers";
 
 /**
- * Paste any provider's key; it's recognised from its shape and listed with only its prefix showing.
+ * Paste any provider's key; it's recognized from its shape and listed with only its prefix showing.
  * Each key can be switched off without deleting it.
  */
 export function KeysField({
@@ -109,7 +109,7 @@ export function KeysField({
           aria-invalid={!!problem}
           onChange={(e) => {
             const v = e.target.value;
-            // A pasted key that's recognised goes straight into the list.
+            // A pasted key that's recognized goes straight into the list.
             const pasted = (e.nativeEvent as InputEvent).inputType === "insertFromPaste";
             if (pasted && !keyProblem(v) && detectProvider(v)) add(v, detectProvider(v));
             else setDraft(v);
@@ -142,13 +142,13 @@ export function KeysField({
         (problem ? (
           <small className="keys__error">{problem}</small>
         ) : detected ? (
-          <small>Recognised as a {PROVIDERS[detected].label} key.</small>
+          <small>Recognized as a {PROVIDERS[detected].label} key.</small>
         ) : candidates.length > 1 ? (
           <small>
             Could be a {candidates.map((p) => PROVIDERS[p].label).join(" or ")} key: they look the same. Pick which.
           </small>
         ) : (
-          <small className="keys__warn">Not recognised. Pick the provider it&rsquo;s for.</small>
+          <small className="keys__warn">Not recognized. Pick the provider it&rsquo;s for.</small>
         ))}
       <small>
         Works with {PROVIDER_IDS.map((p) => PROVIDERS[p].label).join(", ")}. Keys stay in this browser.

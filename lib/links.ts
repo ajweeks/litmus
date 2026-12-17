@@ -63,13 +63,15 @@ export function sourceKey(url: string): string {
 
 /** Web addresses written in a text: markdown links, `<autolinks>` and bare URLs, in order, each once. */
 export function urlsInText(text: string): string[] {
-  const out: string[] = [];
+  return [...new Set(webLinks(text))];
+}
+
+function* webLinks(text: string) {
   // A bare URL runs to whitespace or a bracket; sentence punctuation at its end isn't part of it.
   for (const m of text.matchAll(/https?:\/\/[^\s<>()[\]{}"'`]+(?:\([^\s<>()]*\)[^\s<>()[\]{}"'`]*)*/gi)) {
     const url = m[0].replace(/[.,;:!?*_~]+$/, "");
-    if (isHttpUrl(url) && !out.includes(url)) out.push(url);
+    if (isHttpUrl(url)) yield url;
   }
-  return out;
 }
 
 /** Hosts whose links only redirect to the real page (Gemini's grounding), so they name no source. */
@@ -85,16 +87,17 @@ const ANSWER_SOURCES = 40;
 export function answerSources(a: { content?: string; cited?: Iterable<string>; fetched?: Iterable<string> }): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  const add = (raw: string) => {
-    const url = stripTracking(raw.trim());
-    if (out.length >= ANSWER_SOURCES || url.length > 2000 || !isHttpUrl(url) || REDIRECT_HOSTS.test(new URL(url).hostname)) return;
-    const key = sourceKey(url);
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push(url);
-  };
-  for (const u of a.cited ?? []) add(u);
-  for (const u of a.fetched ?? []) add(u);
-  for (const u of urlsInText(a.content ?? "")) add(u);
+  // Stop scanning the answer once the prompt has enough distinct pages.
+  for (const group of [a.cited ?? [], a.fetched ?? [], webLinks(a.content ?? "")]) {
+    for (const raw of group) {
+      const url = stripTracking(raw.trim());
+      if (url.length > 2000 || !isHttpUrl(url) || REDIRECT_HOSTS.test(new URL(url).hostname)) continue;
+      const key = sourceKey(url);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(url);
+      if (out.length === ANSWER_SOURCES) return out;
+    }
+  }
   return out;
 }

@@ -13,7 +13,7 @@ export const isProblem = (v: string) => PROBLEMS.has(v);
 /** Your label for a case. */
 export interface Label {
   verdict: Verdict;
-  /** Other verdicts you'd also accept from the judge (judgement calls like partial vs misleading). */
+  /** Other verdicts you'd also accept from the judge (judgment calls like partial vs misleading). */
   acceptable: Verdict[];
   /** How much the error matters; only meaningful for problem verdicts. */
   importance: Importance | null;

@@ -19,7 +19,7 @@ interface Props {
   claims: Claim[];
   streaming: boolean;
   /** The server is still extracting/checking claims for this answer. */
-  analysing: boolean;
+  analyzing: boolean;
   /** A passage of this answer is being scanned for claims right now. */
   extracting: boolean;
   showSupported: boolean;
@@ -202,7 +202,11 @@ export function MessageView(p: Props) {
               </span>
             ) : (
               <span className="verdict__text muted">
-                {checking > 0 ? "Summarising once all claims are checked…" : "Writing summary…"}
+                {checking > 0
+                  ? "Summarizing once all claims are checked…"
+                  : p.analyzing
+                    ? "Writing summary…"
+                    : "See the flagged claims for details."}
               </span>
             )}
           </div>
@@ -210,7 +214,7 @@ export function MessageView(p: Props) {
 
         {(p.claims.length > 0 || p.extracting || (!p.streaming && p.message.content)) && (
           <div className="turn__footer">
-            {p.extracting || (p.claims.length === 0 && !p.streaming && p.analysing) ? (
+            {p.extracting || (p.claims.length === 0 && !p.streaming && p.analyzing) ? (
               <span className="tally" title="Claims are pulled out paragraph by paragraph while the answer is written">
                 <span className="spinner" /> finding claims
               </span>
@@ -228,7 +232,7 @@ export function MessageView(p: Props) {
               </button>
             ))}
             {/* Something in this answer's check failed and nothing is running: offer a retry. */}
-            {!p.analysing &&
+            {!p.analyzing &&
               !p.extracting &&
               checking === 0 &&
               (p.message.checkFailed || p.claims.some((c) => c.status === "error")) && (

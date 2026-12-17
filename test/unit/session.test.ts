@@ -11,7 +11,7 @@ const good = () => ({
 });
 
 describe("parseChat", () => {
-  it("accepts a well-formed chat and normalises it", () => {
+  it("accepts a well-formed chat and normalizes it", () => {
     const p = parseChat(good())!;
     assert.equal(p.chat.id, "chat_0123456789abcdef");
     assert.equal(p.messages.length, 2);
@@ -49,10 +49,12 @@ describe("parseChat", () => {
     const c = good();
     (c.chat as { createdAt: unknown }).createdAt = "yesterday";
     (c.messages[0] as { createdAt: unknown }).createdAt = Infinity;
+    c.messages[1].createdAt = 1e99;
     c.chat.title = "x".repeat(500);
     const p = parseChat(c)!;
     assert.ok(p.chat.createdAt > 0);
     assert.equal(p.messages[0].createdAt, 0);
+    assert.equal(p.messages[1].createdAt, 0, "outside the Date range");
     assert.equal(p.chat.title.length, 200);
   });
 });

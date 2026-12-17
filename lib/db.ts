@@ -18,7 +18,8 @@ import type {
 } from "./types";
 import type { Feedback, Importance, ToolActivity } from "./types";
 import { sharedVerdicts } from "./config";
-import { FINAL_STATUSES, isNotableProblem } from "./types";
+import { sourceKey } from "./links";
+import { CORRECTABLE_STATUSES, FINAL_STATUSES, isNotableProblem } from "./types";
 
 /** No foreign keys to chats or messages: claims outlive the chat they came from. */
 const claimsTable = (name: string) => `CREATE TABLE IF NOT EXISTS ${name} (
@@ -229,7 +230,7 @@ const CLAIM_COLUMNS = {
   answer_sources: "TEXT",
 };
 
-export const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+export const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, prefix === "chat" ? 32 : 16)}`;
 
 // ---------- chats & messages ----------
 
@@ -347,8 +348,11 @@ export function getMessages(chatId: string): ChatMessage[] {
   return rows.map(toMessage);
 }
 
-export function getMessage(id: string): ChatMessage | null {
-  const row = statement("SELECT * FROM messages WHERE id = ?").get(id) as MessageRow | undefined;
+/** Request handlers supply the chat ID because message IDs come from the browser. */
+export function getMessage(id: string, chatId?: string): ChatMessage | null {
+  const row = (chatId === undefined
+    ? statement("SELECT * FROM messages WHERE id = ?").get(id)
+    : statement("SELECT * FROM messages WHERE id = ? AND chat_id = ?").get(id, chatId)) as MessageRow | undefined;
   return row ? toMessage(row) : null;
 }
 
@@ -419,6 +423,20 @@ function hydrate(rows: ClaimRow[]): Claim[] {
     b: string;
   }[];
 
+  // Group once. Scanning every source and link for each row made large reads quadratic.
+  const byClaim = new Map<string, SourceRow[]>();
+  const related = new Map<string, string[]>();
+  function append<T>(map: Map<string, T[]>, id: string, value: T) {
+    const group = map.get(id);
+    if (group) group.push(value);
+    else map.set(id, [value]);
+  }
+  for (const source of sources) append(byClaim, source.claim_id, source);
+  for (const { a, b } of links) {
+    append(related, a, b);
+    append(related, b, a);
+  }
+
   return rows.map((r) => ({
     id: r.id,
     chatId: r.chat_id,
@@ -458,19 +476,17 @@ function hydrate(rows: ClaimRow[]): Claim[] {
     createdAt: r.created_at,
     verifiedAt: r.verified_at,
     answerSources: (r.answer_sources && safeParse<string[]>(r.answer_sources)) || [],
-    sources: sources
-      .filter((s) => s.claim_id === r.id)
-      .map((s) => ({
-        id: s.id,
-        claimId: s.claim_id,
-        url: s.url,
-        title: s.title,
-        quote: s.quote,
-        stance: s.stance,
-        retrieved: !!s.retrieved,
-        citedByAnswer: !!s.cited_by_answer,
-      })),
-    relatedIds: links.flatMap((l) => (l.a === r.id ? [l.b] : l.b === r.id ? [l.a] : [])),
+    sources: (byClaim.get(r.id) ?? []).map((s) => ({
+      id: s.id,
+      claimId: s.claim_id,
+      url: s.url,
+      title: s.title,
+      quote: s.quote,
+      stance: s.stance,
+      retrieved: !!s.retrieved,
+      citedByAnswer: !!s.cited_by_answer,
+    })),
+    relatedIds: related.get(r.id) ?? [],
   }));
 }
 
@@ -523,6 +539,14 @@ export function listClaims(filter: ClaimFilter = {}): Claim[] {
 export function getClaim(id: string): Claim | null {
   const row = statement("SELECT * FROM claims WHERE id = ?").get(id) as ClaimRow | undefined;
   return row ? hydrate([row])[0] : null;
+}
+
+/** The extractor needs only the latest IDs and statements, in conversation order. */
+export function recentChatClaims(chatId: string): Pick<Claim, "id" | "claim">[] {
+  const rows = statement(
+    "SELECT id, claim FROM claims WHERE chat_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1000",
+  ).all(chatId) as Pick<Claim, "id" | "claim">[];
+  return rows.reverse();
 }
 
 /**
@@ -676,6 +700,32 @@ export function setAnswerModel(chatId: string, messageId: string, model: string)
   statement("UPDATE claims SET answer_model = ? WHERE chat_id = ? AND message_id = ?").run(model, chatId, messageId);
 }
 
+/**
+ * A streaming reply can cite a page after its early claims were checked. Correct the affected
+ * verdicts' source attribution without replacing the verdict, its usage or the user's vote.
+ */
+export function reconcileAnswerSources(chatId: string, messageId: string, urls: string[]): Claim[] {
+  const json = JSON.stringify(urls);
+  return getDb().transaction(() => {
+    const rows = statement(
+      "UPDATE claims SET answer_sources = ? WHERE chat_id = ? AND message_id = ? AND answer_sources <> ? RETURNING *",
+    ).all(json, chatId, messageId, json) as ClaimRow[];
+    if (!rows.length) return [];
+    const claims = hydrate(rows);
+    const keys = new Set(urls.map(sourceKey));
+    const update = statement("UPDATE sources SET cited_by_answer = ? WHERE id = ?");
+    for (const claim of claims) {
+      for (const source of claim.sources) {
+        const cited = keys.has(sourceKey(source.url));
+        if (source.citedByAnswer === cited) continue;
+        update.run(cited ? 1 : 0, source.id);
+        source.citedByAnswer = cited;
+      }
+    }
+    return claims;
+  })();
+}
+
 /** Mark an older verdict as replaced by a newer verification of the same proposition. */
 export function supersede(oldId: string, newId: string) {
   statement("UPDATE claims SET superseded_by = ? WHERE id = ? AND id != ?").run(newId, oldId, newId);
@@ -689,7 +739,17 @@ export function linkClaims(a: string, b: string) {
 
 /** Notable problem claims in a chat that have finished verifying but haven't been shown to the main model yet. */
 export function unsentCorrections(chatId: string, minImportance: Importance): Claim[] {
-  return listClaims({ chatId }).filter((c) => isNotableProblem(c, minImportance) && !c.fedBackIn);
+  // Limit the corrections themselves. The first 1,000 claims may all have been sent already.
+  const marks = CORRECTABLE_STATUSES.map(() => "?").join(",");
+  const candidates = statement(
+    `SELECT * FROM claims WHERE chat_id = ? AND fed_back_in IS NULL AND status IN (${marks}) ORDER BY created_at, rowid`,
+  ).iterate(chatId, ...CORRECTABLE_STATUSES) as Iterable<ClaimRow>;
+  const pending: ClaimRow[] = [];
+  for (const row of candidates) {
+    if (isNotableProblem(row, minImportance)) pending.push(row);
+    if (pending.length === 1000) break;
+  }
+  return hydrate(pending);
 }
 
 export function markFedBack(claimIds: string[], messageId: string) {

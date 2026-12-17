@@ -8,7 +8,7 @@
 //   record  - make the real call, store it, and serve the stored copy (needs real keys).
 //   auto    - replay what's recorded, record what isn't.
 //
-// Matching, in order: an exact match on the normalised request (method, URL, body with dates
+// Matching, in order: an exact match on the normalized request (method, URL, body with dates
 // and ids blanked); a hand-written `match` predicate; then the next unused entry for the same
 // "route" (method, host, path and a short signature of the body: the model, whether it streams,
 // and the start of the system prompt). The route fallback keeps cassettes usable across prompt
@@ -36,7 +36,7 @@ export interface RecordedResponse {
 
 export interface CassetteEntry {
   route: string;
-  /** Hash of the normalised request. Hand-written entries may omit it. */
+  /** Hash of the normalized request. Hand-written entries may omit it. */
   key?: string;
   /** Hand-written entries can match on the request instead of a key. */
   match?: (req: RecordedRequest) => boolean;
@@ -103,7 +103,7 @@ function systemOf(j: Record<string, unknown>): string {
   return gem ?? "";
 }
 
-/** The words of a normalised body, for comparing requests that differ only in detail. */
+/** The words of a normalized body, for comparing requests that differ only in detail. */
 const words = (body: string | null) => new Set(normalizeBody(body).toLowerCase().split(/[^a-z0-9<>]+/).filter((w) => w.length > 2));
 
 /**

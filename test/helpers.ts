@@ -20,7 +20,7 @@ export function useTempDb(): string {
 export const TEST_KEYS = { "x-key-anthropic": "sk-ant-test-0000000000000000" };
 
 /** An id in the format the browser and server mint. */
-export const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+export const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, prefix === "chat" ? 32 : 16)}`;
 
 /** A browser-style chat payload. */
 export function chat(id = newId("chat"), messages: Partial<ChatMessage>[] = []) {

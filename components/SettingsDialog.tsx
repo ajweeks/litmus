@@ -9,6 +9,7 @@ import { article, PROVIDER_IDS, PROVIDERS, enabledKeys, maskKey } from "@/lib/pr
 import { clearLocalData, type KeyFailures } from "@/lib/client";
 import { useEscape } from "./useEscape";
 import * as store from "@/lib/chatStore";
+import { useStorageWarning } from "@/lib/storageWarnings";
 import { KeysField } from "./KeysField";
 import { modelLabel } from "./UsageMeter";
 import { formatCost } from "./status";
@@ -220,6 +221,7 @@ export function SettingsDialog({
   const [page, setPage] = useState<Page>(initialPage);
   const [s, setS] = useState(settings);
   const [keys, setKeys] = useState(savedKeys);
+  const storageWarning = useStorageWarning();
   const total = store.totalUsage();
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [clearing, setClearing] = useState(false);
@@ -485,9 +487,13 @@ export function SettingsDialog({
         )}
 
         <div className="dialog__actions">
-          <span className={`saved${savedAt ? " is-shown" : ""}`} aria-live="polite">
-            {savedAt ? "Saved" : "Changes save automatically"}
-          </span>
+          {storageWarning ? (
+            <span className="storage-warning" role="alert">{storageWarning}</span>
+          ) : (
+            <span className={`saved${savedAt ? " is-shown" : ""}`} aria-live="polite">
+              {savedAt ? "Saved" : "Changes save automatically"}
+            </span>
+          )}
           <button type="button" className="btn" onClick={onClose}>
             Close
           </button>
@@ -501,6 +507,7 @@ export function SettingsDialog({
 /** Confirm wiping this browser's keys and settings, and optionally its chats. */
 function ClearDataDialog({ onClose }: { onClose: () => void }) {
   const [chats, setChats] = useState(false);
+  const [failed, setFailed] = useState(false);
   useEscape(onClose);
   const n = store.listChats().length;
   return (
@@ -519,6 +526,9 @@ function ClearDataDialog({ onClose }: { onClose: () => void }) {
             </small>
           </span>
         </label>
+        {failed && (
+          <p className="storage-warning" role="alert">Some data may remain. Clear this site's data in your browser settings.</p>
+        )}
         <div className="dialog__actions">
           <button type="button" className="btn btn--ghost" onClick={onClose}>
             Cancel
@@ -527,8 +537,8 @@ function ClearDataDialog({ onClose }: { onClose: () => void }) {
             type="button"
             className="btn btn--danger"
             onClick={async () => {
-              await clearLocalData({ chats });
-              location.assign("/");
+              if (await clearLocalData({ chats })) location.assign("/");
+              else setFailed(true);
             }}
           >
             {chats ? "Clear everything" : "Clear keys and settings"}

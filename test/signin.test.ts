@@ -91,6 +91,7 @@ describe("session tokens", () => {
     const [id, exp, sig] = token.split(".");
     assert.equal(validSession(`${id}.${Number(exp) + 1e9}.${sig}`), false, "a pushed-back expiry");
     assert.equal(validSession(`${id.replace(/^./, "0")}x.${exp}.${sig}`), false);
+    assert.equal(validSession(token + ".extra"), false);
     assert.equal(validSession("garbage"), false);
     assert.equal(validSession(""), false);
     assert.equal(validSession(null), false);
@@ -160,6 +161,15 @@ describe("POST /api/login", () => {
       200,
     );
   });
+  it("counts failed sign-ins that finish concurrently after captcha verification", async () => {
+    process.env.TURNSTILE_SITE_KEY = "site";
+    process.env.TURNSTILE_SECRET_KEY = "secret";
+    process.env.ACCESS_PASSWORD = "correct";
+    stubTurnstile(["ok"]);
+    const attempts = await Promise.all(Array.from({ length: 10 }, () => signInWith({ captcha: "ok", password: "wrong" })));
+    assert.ok(attempts.every((res) => res.status === 403));
+    assert.equal((await signInWith({ captcha: "ok", password: "correct" })).status, 429);
+  });
   it("logout clears the cookie", async () => {
     const res = logout();
     assert.match(res.headers.get("set-cookie") ?? "", new RegExp(`${SESSION_COOKIE}=;.*Max-Age=0`));
@@ -198,6 +208,7 @@ describe("proxy", () => {
   it("sends pages to /login, remembering where they were going, and API calls get a 401", async () => {
     process.env.ACCESS_PASSWORD = "hunter2";
     assert.equal(visit("/").headers.get("location"), "http://localhost/login");
+    assert.equal(visit("/?c=chat_0123456789abcdef").headers.get("location"), "http://localhost/login?next=%2F%3Fc%3Dchat_0123456789abcdef");
     assert.equal(visit("/claims?q=x").headers.get("location"), "http://localhost/login?next=%2Fclaims%3Fq%3Dx");
     const api = visit("/api/chat");
     assert.equal(api.status, 401);

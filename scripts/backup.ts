@@ -36,7 +36,10 @@ async function main() {
   fs.mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().slice(0, 16).replace(":", "") + "Z";
   const target = path.join(dir, `factcheck-${stamp}.db.gz`);
-  const temp = path.join(dir, `.factcheck-${stamp}.db.tmp`);
+  // Private workspace per run. A partial archive must never replace a good one.
+  const work = fs.mkdtempSync(path.join(dir, ".factcheck-"));
+  const temp = path.join(work, "snapshot.db");
+  const archive = path.join(work, "snapshot.db.gz");
 
   try {
     // SQLite's online backup: a consistent snapshot, even mid-write, without stopping the server.
@@ -52,6 +55,11 @@ async function main() {
     try {
       // A single self-contained file to restore; the server turns WAL back on when it opens it.
       copy.pragma("journal_mode = DELETE");
+      // A live snapshot can include in-flight prompts and replies. Scrub only the copy,
+      // including deleted content still present in unused space on SQLite pages.
+      if ((copy.pragma("foreign_key_list(claims)") as unknown[]).length)
+        throw new Error("Open this legacy database with litmus to migrate its claims before backing it up.");
+      copy.exec("DELETE FROM messages; DELETE FROM chats; VACUUM;");
       const check = copy.pragma("quick_check", { simple: true });
       if (check !== "ok") throw new Error(`the copy failed its integrity check: ${check}`);
       claims = (copy.prepare("SELECT COUNT(*) AS n FROM claims").get() as { n: number }).n;
@@ -60,11 +68,13 @@ async function main() {
     } finally {
       copy.close();
     }
-    await pipeline(fs.createReadStream(temp), zlib.createGzip({ level: 9 }), fs.createWriteStream(target));
+    await pipeline(fs.createReadStream(temp), zlib.createGzip({ level: 9 }), fs.createWriteStream(archive, { mode: 0o600 }));
+    fs.renameSync(archive, target);
     const kb = Math.round(fs.statSync(target).size / 1024);
     log(`ok ${path.basename(target)} (${kb} KB; claims: ${claims}, reports: ${reports})`);
   } finally {
-    for (const file of [temp, `${temp}-wal`, `${temp}-shm`]) fs.rmSync(file, { force: true });
+    for (const file of [temp, temp + "-wal", temp + "-shm", temp + "-journal", archive]) fs.rmSync(file, { force: true });
+    fs.rmdirSync(work);
   }
 
   // Only after a good backup, so a run of failures never deletes the last good copies.

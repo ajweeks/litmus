@@ -44,6 +44,7 @@ export function errorDetail(body: string): string {
   } catch {
     return body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300);
   }
+  if (j === null) return "";
   const o = j as Record<string, unknown>;
   const pick = (v: unknown): string | undefined => {
     if (typeof v === "string") return v;
@@ -65,7 +66,7 @@ export function statusMessage(provider: string, status: number, body: string): s
     401: `${provider} didn't accept the API key. Check it in Settings`,
     402: `Your ${provider} account is out of credit`,
     403: `${provider} refused access (the key may lack permission, or the service isn't available in this region)`,
-    404: `${provider} doesn't recognise that model, or it isn't available to your key`,
+    404: `${provider} doesn't recognize that model, or it isn't available to your key`,
     408: `${provider} timed out`,
     413: `The conversation is too long for ${provider}`,
     422: `${provider} couldn't process the request`,
@@ -89,39 +90,45 @@ export async function* readSse<T = unknown>(res: Response, provider: string): As
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
-  for (;;) {
-    let chunk: ReadableStreamReadResult<Uint8Array>;
-    try {
-      chunk = await reader.read();
-    } catch {
-      if (stopped()) throw new StoppedError();
-      throw new ProviderError(`The connection to ${provider} dropped mid-answer. Try again.`, 0);
-    }
-    if (chunk.done) break;
-    buf += decoder.decode(chunk.value, { stream: true });
-    if (buf.length > LIMITS.sseBufferBytes)
-      throw new ProviderError(`${provider} sent an event too large to read.`, 0);
-    let sep: RegExpMatchArray | null;
-    // Events are separated by a blank line; a single event may carry several data: lines.
-    while ((sep = buf.match(/\r?\n\r?\n/))) {
-      const raw = buf.slice(0, sep.index);
-      buf = buf.slice(sep.index! + sep[0].length);
-      const data = raw
-        .split(/\r?\n/)
-        .filter((l) => l.startsWith("data:"))
-        .map((l) => l.slice(5).trimStart())
-        .join("\n");
-      if (!data) continue;
-      if (data === "[DONE]") return;
-      let parsed: unknown;
+  try {
+    for (;;) {
+      let chunk: ReadableStreamReadResult<Uint8Array>;
       try {
-        parsed = JSON.parse(data);
+        chunk = await reader.read();
       } catch {
-        continue; // Keep-alive comments and malformed lines are skipped.
+        if (stopped()) throw new StoppedError();
+        throw new ProviderError(`The connection to ${provider} dropped mid-answer. Try again.`, 0);
       }
-      const err = (parsed as { error?: unknown } | null)?.error;
-      if (err) throw new ProviderError(`${provider} stopped with an error: ${errorDetail(JSON.stringify({ error: err }))}`, 0);
-      yield parsed as T;
+      if (chunk.done) break;
+      buf += decoder.decode(chunk.value, { stream: true });
+      if (buf.length > LIMITS.sseBufferBytes)
+        throw new ProviderError(`${provider} sent an event too large to read.`, 0);
+      let sep: RegExpMatchArray | null;
+      // Events are separated by a blank line; a single event may carry several data: lines.
+      while ((sep = buf.match(/\r?\n\r?\n/))) {
+        const raw = buf.slice(0, sep.index);
+        buf = buf.slice(sep.index! + sep[0].length);
+        const data = raw
+          .split(/\r?\n/)
+          .filter((l) => l.startsWith("data:"))
+          .map((l) => l.slice(5).trimStart())
+          .join("\n");
+        if (!data) continue;
+        if (data === "[DONE]") return;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(data);
+        } catch {
+          continue; // Keep-alive comments and malformed lines are skipped.
+        }
+        const err = (parsed as { error?: unknown } | null)?.error;
+        if (err) throw new ProviderError(`${provider} stopped with an error: ${errorDetail(JSON.stringify({ error: err }))}`, 0);
+        yield parsed as T;
+      }
     }
+  } finally {
+    // [DONE], provider errors and callers leaving early can precede the end of the HTTP body.
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
 }

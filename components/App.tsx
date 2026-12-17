@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import * as store from "@/lib/chatStore";
+import { useStorageWarning } from "@/lib/storageWarnings";
 import {
   authHeaders,
   chatPayload,
@@ -27,7 +28,7 @@ import {
 import type { KeyStatus } from "@/lib/llm/types";
 import type { ApiKeys, Provider } from "@/lib/providers";
 import { article, PROVIDER_IDS, PROVIDERS, enabledKeys } from "@/lib/providers";
-import type { ChatDetail, ChatMessage, Claim, Feedback, Settings, StreamEvent } from "@/lib/types";
+import type { ChatMessage, Claim, Feedback, Settings, StreamEvent } from "@/lib/types";
 import { DEFAULT_SETTINGS } from "@/lib/types";
 import { MessageView } from "./MessageView";
 import { TurnRail } from "./TurnRail";
@@ -41,6 +42,7 @@ import { isPending } from "./status";
 import { useEscape } from "./useEscape";
 
 const NO_MESSAGES: ChatMessage[] = [];
+const NO_CLAIMS: Claim[] = [];
 const SIDEBAR_DEFAULT = 236;
 const SIDEBAR_MIN = 180;
 const SIDEBAR_MAX = 420;
@@ -79,16 +81,17 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
   }, [side]);
 
   // Chats live in this browser (lib/chatStore.ts); re-render whenever the store changes.
+  const storageWarning = useStorageWarning();
   const storeVersion = useSyncExternalStore(store.subscribe, store.getVersion, () => 0);
   const [chatId, setChatId] = useState<string | null>(null);
   const chats = useMemo(() => store.listChats(), [storeVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const detail = chatId ? store.getChat(chatId) : undefined;
   const messages = detail?.messages ?? NO_MESSAGES;
-  const claims = useMemo(() => new Map((detail?.claims ?? []).map((c) => [c.id, c])), [detail]);
+  const claims = useMemo(() => new Map((detail?.claims ?? []).map((c) => [c.id, c])), [detail?.claims]);
   const [streamingId, setStreamingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** Answers whose claim extraction/checking stream is still open (so "no claims" isn't premature). */
-  const [analysingIds, setAnalysingIds] = useState<Set<string>>(new Set());
+  const [analyzingIds, setAnalyzingIds] = useState<Set<string>>(new Set());
   /** Answers with a passage currently being scanned for claims (this starts while the reply streams). */
   const [extractingIds, setExtractingIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -211,34 +214,25 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
    * (with its retry button) if the request fails before that.
    */
   const send = async (content: string, correctionRequest = false, retryId?: string) => {
-    if (busy) return;
+    if (awaitingReply) return;
     setError(null);
     setBusy(true);
     followRef.current = true;
     const now = Date.now();
     // A new chat gets its id here, so every event can be stored against it from the start.
-    const id = chatId ?? `chat_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const id = chatId ?? `chat_${crypto.randomUUID().replace(/-/g, "")}`;
     const chat = store.getChat(id)?.chat ?? { id, title: content.slice(0, 80), createdAt: now, updatedAt: now };
     const current = store.getChat(id) ?? { chat, messages: [], claims: [] };
     const sent = chatPayload(retryId ? { ...current, messages: current.messages.filter((m) => m.id !== retryId) } : current);
-    const update = (fn: (d: ChatDetail) => ChatDetail) => store.updateChat(id, fn, chat);
-    /** Apply `fn` to one message of this chat. */
-    const patchMessage = (messageId: string, fn: (m: ChatMessage) => ChatMessage) =>
-      update((d) => ({ ...d, messages: d.messages.map((m) => (m.id === messageId ? fn(m) : m)) }));
-
-    // The message shown until the server's copy arrives: the one being retried, or a new placeholder.
+    // A retry already has a user message. A correction request gets one from the server.
     const tempId = retryId ?? `tmp_${now}`;
-    update((d) => ({
-      ...d,
-      chat: { ...d.chat, updatedAt: now },
-      messages:
-        correctionRequest || retryId
-          ? d.messages
-          : [
-              ...d.messages,
-              { id: tempId, chatId: id, role: "user", content, kind: "normal", model: null, checkSummary: null, createdAt: now },
-            ],
-    }));
+    const { update, patchMessage } = store.startReply(
+      chat,
+      now,
+      correctionRequest || retryId
+        ? undefined
+        : { id: tempId, chatId: id, role: "user", content, kind: "normal", model: null, checkSummary: null, createdAt: now },
+    );
     if (!chatId) {
       history.replaceState(null, "", `/?c=${id}`);
       setChatId(id);
@@ -248,6 +242,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
     const request = track(id);
     setReplyingTo(id, true);
     let assistantId: string | null = null;
+    let replyDone = false;
 
     // Every event is stored, even if the user has moved to another chat meanwhile.
     const onEvent = (e: StreamEvent) => {
@@ -276,20 +271,21 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
           }));
           if (currentSend.current === tempId) setStreamingId(e.assistantMessageId);
           assistantId = e.assistantMessageId;
-          setAnalysingIds((prev) => new Set(prev).add(e.assistantMessageId));
+          setAnalyzingIds((prev) => new Set(prev).add(e.assistantMessageId));
           break;
         }
         case "activity":
-          if (assistantId) patchMessage(assistantId, (m) => ({ ...m, activity: e.items }));
+          if (assistantId) patchMessage(assistantId, () => ({ activity: e.items }));
           break;
         case "thinking":
-          if (assistantId) patchMessage(assistantId, (m) => ({ ...m, thinking: (m.thinking ?? "") + e.delta }));
+          if (assistantId) patchMessage(assistantId, (m) => ({ thinking: (m.thinking ?? "") + e.delta }));
           break;
         case "text":
-          if (assistantId) patchMessage(assistantId, (m) => ({ ...m, content: m.content + e.delta }));
+          if (assistantId) patchMessage(assistantId, (m) => ({ content: m.content + e.delta }));
           break;
         case "message_done":
           patchMessage(e.message.id, () => e.message);
+          replyDone = true;
           setReplyingTo(id, false);
           if (currentSend.current === tempId) {
             setStreamingId(null);
@@ -308,7 +304,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
           });
           break;
         case "summary":
-          patchMessage(e.message.id, (m) => ({ ...m, checkSummary: e.message.checkSummary, usage: e.message.usage }));
+          patchMessage(e.message.id, () => ({ checkSummary: e.message.checkSummary, usage: e.message.usage }));
           break;
         case "title":
           update((d) => ({ ...d, chat: { ...d.chat, title: e.title } }));
@@ -318,7 +314,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
           break;
         case "error":
           setError(e.message);
-          if (e.messageId) patchMessage(e.messageId, (m) => ({ ...m, checkFailed: true }));
+          if (e.messageId) patchMessage(e.messageId, () => ({ checkFailed: true }));
           break;
       }
     };
@@ -328,22 +324,25 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
     } catch (err) {
       // Stopped: not an error. Once the reply had started, what arrived of it stays.
       const stopped = request.signal.aborted;
+      if (!stopped && assistantId) patchMessage(assistantId, () => ({ checkFailed: true }));
       // A failed retry keeps its message (and retry button); a new message goes back to the composer.
-      if (!retryId && !(stopped && assistantId)) {
+      if (!retryId && !assistantId && store.getChat(id)) {
+        const active = currentSend.current === tempId;
         update((d) => ({ ...d, messages: d.messages.filter((x) => x.id !== tempId) }));
         // Nothing was saved for a brand-new chat that failed outright.
         if (!store.getChat(id)?.messages.length) {
           store.deleteChat(id);
-          if (!chatId) selectChat(null);
+          if (active && !chatId) selectChat(null);
         }
-        if (!correctionRequest) setDraft(content);
+        if (active && !correctionRequest) setDraft((draft) => draft || content);
       }
       // After the clean-up above: leaving a failed new chat clears the error, and this one must show.
       if (!stopped) setError(err instanceof Error ? err.message : String(err));
     } finally {
       openStreams.current--;
       request.done();
-      setReplyingTo(id, false);
+      // Once the answer finished, a newer turn can be streaming in the same chat.
+      if (!replyDone) setReplyingTo(id, false);
       if (assistantId) {
         const done = assistantId;
         // A reply that failed before writing anything leaves no empty answer behind.
@@ -353,7 +352,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
           next.delete(done);
           return next;
         };
-        setAnalysingIds(drop);
+        setAnalyzingIds(drop);
         setExtractingIds(drop);
       }
       if (currentSend.current === tempId) {
@@ -389,7 +388,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
     try {
       res = await fetch(`/api/claims/${claimId}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
+        headers: { "Content-Type": "application/json", ...authHeaders(settings, "verify") },
         body: JSON.stringify({
           model: settings.checkerModel,
           minImportance: settings.minImportance,
@@ -470,7 +469,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
       messages: d.messages.map((m) => (m.id === messageId ? { ...m, checkFailed: false } : m)),
     }));
     setError(null);
-    setAnalysingIds((prev) => new Set(prev).add(messageId));
+    setAnalyzingIds((prev) => new Set(prev).add(messageId));
     openStreams.current++;
     const request = track(id);
     try {
@@ -532,7 +531,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
         next.delete(messageId);
         return next;
       };
-      setAnalysingIds(drop);
+      setAnalyzingIds(drop);
       setExtractingIds(drop);
     }
   };
@@ -608,7 +607,11 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
 
   const claimsByMessage = useMemo(() => {
     const by = new Map<string, Claim[]>();
-    for (const c of claims.values()) by.set(c.messageId, [...(by.get(c.messageId) ?? []), c]);
+    for (const c of claims.values()) {
+      const group = by.get(c.messageId);
+      if (group) group.push(c);
+      else by.set(c.messageId, [c]);
+    }
     return by;
   }, [claims]);
 
@@ -760,9 +763,9 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
               <MessageView
                 key={m.id}
                 message={m}
-                claims={claimsByMessage.get(m.id) ?? []}
+                claims={claimsByMessage.get(m.id) ?? NO_CLAIMS}
                 streaming={m.id === streamingId}
-                analysing={analysingIds.has(m.id)}
+                analyzing={analyzingIds.has(m.id)}
                 extracting={extractingIds.has(m.id)}
                 showSupported={settings.showSupported}
                 minImportance={settings.minImportance}
@@ -785,6 +788,7 @@ export function App({ signedIn = false }: { signedIn?: boolean }) {
         )}
 
         <div className="composer-wrap">
+          {storageWarning && !showSettings && <div className="storage-warning" role="alert">{storageWarning}</div>}
           {error && (
             <ErrorBanner
               message={error}

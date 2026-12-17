@@ -6,7 +6,7 @@ import { isValidTriageModel, triageProvider } from "../../lib/triage";
 import { errorDetail, statusMessage } from "../../lib/sse";
 
 describe("providers", () => {
-  it("recognises key shapes", () => {
+  it("recognizes key shapes", () => {
     assert.equal(detectProvider("sk-ant-api03-abcdefghijklmnopqrstuvwxyz"), "anthropic");
     assert.equal(detectProvider("sk-or-v1-abcdefghijklmnopqrstuvwxyz"), "openrouter");
     assert.equal(detectProvider("xai-abcdefghijklmnopqrstuvwxyz"), "xai");

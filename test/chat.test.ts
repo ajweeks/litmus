@@ -59,7 +59,7 @@ describe("POST /api/chat (offline)", () => {
 
   const chatId = newId("chat");
 
-  it("streams the reply, checks its claims, summarises and titles the chat, then forgets the messages", async () => {
+  it("streams the reply, checks its claims, summarizes and titles the chat, then forgets the messages", async () => {
     const res = await POST(jsonRequest("/api/chat", { ...chat(chatId), content: "How tall is the Eiffel Tower?", settings: {} }));
     assert.equal(res.status, 200);
     assert.match(res.headers.get("content-type") ?? "", /x-ndjson/);

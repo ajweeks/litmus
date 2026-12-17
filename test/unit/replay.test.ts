@@ -7,7 +7,7 @@ describe("cassette", () => {
   let uninstall = () => {};
   afterEach(() => uninstall());
 
-  it("normalises dates, ids and timestamps so keys survive a re-run", () => {
+  it("normalizes dates, ids and timestamps so keys survive a re-run", () => {
     const a = normalizeBody('{"d":"2026-11-05","id":"clm_0123456789abcdef","t":1700000000000}');
     const b = normalizeBody('{"d":"2027-01-01","id":"clm_fedcba9876543210","t":1700000099999}');
     assert.equal(a, b);

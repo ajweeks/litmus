@@ -11,6 +11,7 @@ useTempDb();
 import * as db from "../lib/db";
 import { POST as check } from "../app/api/check/route";
 import { reusableVerdict, verifyClaim } from "../lib/factcheck";
+import { LIMITS } from "../lib/config";
 import { Llm } from "../lib/llm";
 import { resolver } from "../lib/safeFetch";
 import { runningWork } from "../lib/rateLimit";
@@ -75,6 +76,58 @@ describe("POST /api/check (offline)", () => {
     assert.equal(claims.find((c) => c.quote.includes("freezes"))!.status, "refuted");
     assert.equal(ofType(events, "summary")[0].message.checkSummary, "Water freezes at **0 °C**, not 5 °C.");
     assert.equal(tape.misses.length, 0);
+  });
+
+  it("leaves text past the scan limit out of both the passage and its context", async () => {
+    const id = newId("chat");
+    const answer = newId("msg");
+    const content = "x".repeat(LIMITS.checkChars) + "beyond-the-limit";
+    const payload = chat(id, [{ id: answer, role: "assistant", content }]);
+    const fake = installCassette({ mode: "replay", entries: [anthropic.extractor([])] });
+    try {
+      const res = await check(jsonRequest("/api/check", { ...payload, messageId: answer, reextract: true, settings: {} }));
+      assert.deepEqual(ofType(await readEvents(res), "error"), []);
+      assert.equal(fake.served.length, 1);
+      assert.ok(!fake.served[0].request.body!.includes("beyond-the-limit"));
+    } finally {
+      fake.uninstall();
+    }
+  });
+
+  it("uses the same four verifier slots for retries and newly extracted claims", async (t) => {
+    const id = newId("chat");
+    const answer = newId("msg");
+    for (let i = 0; i < 7; i++) {
+      const c = db.insertClaim({
+        chatId: id, messageId: answer, quote: "old " + i, claim: "old " + i, startOffset: -1, endOffset: -1,
+        category: "empirical", strictness: "facts", extractorModel: "test", duplicateOf: null,
+      });
+      db.setClaimStatus(c.id, "error", "Interrupted");
+    }
+    const verifier = anthropic.verifier({ verdict: "supported" });
+    const fake = installCassette({ mode: "replay", entries: [verifier, anthropic.extractor([{ quote: "New", claim: "New" }])] });
+    const serve = globalThis.fetch;
+    let active = 0;
+    let peak = 0;
+    try {
+      t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
+        if (String(args[1]?.body).includes("You are the verifier")) {
+          peak = Math.max(peak, ++active);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          active--;
+        }
+        return serve(...args);
+      });
+      const payload = chat(id, [{ id: answer, role: "assistant", content: "New" }]);
+      const res = await check(jsonRequest("/api/check", { ...payload, messageId: answer, reextract: true, settings: {} }));
+      const events = await readEvents(res);
+      assert.deepEqual(ofType(events, "error"), []);
+      assert.equal(ofType(events, "claim").filter((e) => e.claim.status === "supported").length, 8);
+      assert.equal(peak, 4);
+    } finally {
+      t.mock.restoreAll();
+      fake.uninstall();
+    }
   });
 
   it("rejects a message id that isn't an assistant message in the payload", async () => {
@@ -151,7 +204,8 @@ describe("verdict reuse", () => {
     }
   });
 
-  it("stays within a chat when FACTCHECK_SHARED_VERDICTS=off", () => {
+  it("stays within a chat when FACTCHECK_SHARED_VERDICTS=off", async () => {
+    const tape = installCassette({ mode: "replay", entries: [anthropic.verifier({ verdict: "supported" })] });
     process.env.FACTCHECK_SHARED_VERDICTS = "off";
     try {
       const a = db.insertClaim({
@@ -187,7 +241,15 @@ describe("verdict reuse", () => {
       assert.equal(reusableVerdict(db.getClaim(sameChat.id)!)?.id, a.id);
       assert.equal(reusableVerdict(db.getClaim(otherChat.id)!), null);
       assert.deepEqual(db.recentVerifiedClaims(), []);
+
+      // A duplicate created while sharing was on can still point into another chat.
+      const llm = new Llm({ anthropic: "sk-ant-test" });
+      const fresh = await verifyClaim({ llm, model: "claude-haiku-5-5", claim: otherChat, context: "", force: true });
+      assert.equal(fresh.status, "supported");
+      assert.equal(db.getClaim(a.id)!.supersededBy, null);
+      assert.equal(reusableVerdict(sameChat)?.id, a.id);
     } finally {
+      tape.uninstall();
       delete process.env.FACTCHECK_SHARED_VERDICTS;
     }
   });

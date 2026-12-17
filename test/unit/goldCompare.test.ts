@@ -69,7 +69,7 @@ describe("checker comparison", () => {
       gold("err", label("refuted", "major")),
       gold("minor", label("refuted", "minor")), // a minor error: the app should stay quiet
       gold("ok", label("supported")),
-      gold("judgement", label("partially_supported", "moderate", ["misleading"])),
+      gold("judgment", label("partially_supported", "moderate", ["misleading"])),
       gold("unlabelled", null),
       gold("flagged", label("supported"), true),
       gold("only-a", label("supported")),
@@ -78,7 +78,7 @@ describe("checker comparison", () => {
       row("err", "refuted", "major"),
       row("minor", "refuted", "minor"),
       row("ok", "supported"),
-      row("judgement", "misleading", "moderate"),
+      row("judgment", "misleading", "moderate"),
       row("only-a", "supported"), // b never answered it: left out for both
       row("unlabelled", "supported"),
       row("flagged", "refuted", "major"),
@@ -90,19 +90,19 @@ describe("checker comparison", () => {
       row("err", "supported", undefined, 3),
       row("minor", "refuted", "major"), // flags what should stay quiet
       row("ok", "supported"),
-      row("judgement", "partially_supported", "moderate"),
+      row("judgment", "partially_supported", "moderate"),
       row("ok", "refuted", "major", 2, false), // a failed call doesn't count
     ]);
 
     const c = compareCheckers(cases, [a, b]);
-    assert.deepEqual(c.caseIds, ["err", "minor", "ok", "judgement"]);
+    assert.deepEqual(c.caseIds, ["err", "minor", "ok", "judgment"]);
     const [sa, sb] = c.checkers;
 
     assert.equal(sa.model, "model-a");
     assert.deepEqual([sa.shownRight.hits, sa.shownRight.n], [4, 4]);
-    assert.deepEqual([sa.caught.hits, sa.caught.n], [2, 2]); // err and judgement are real errors
+    assert.deepEqual([sa.caught.hits, sa.caught.n], [2, 2]); // err and judgment are real errors
     assert.deepEqual([sa.quiet.hits, sa.quiet.n], [2, 2]);
-    assert.deepEqual([sa.acceptable.hits, sa.acceptable.n], [4, 4]); // misleading is accepted for judgement
+    assert.deepEqual([sa.acceptable.hits, sa.acceptable.n], [4, 4]); // misleading is accepted for judgment
     assert.equal(sa.reps, 1);
 
     assert.deepEqual([sb.shownRight.hits, sb.shownRight.n], [2, 4]);

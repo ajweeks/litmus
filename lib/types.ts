@@ -149,7 +149,7 @@ export interface ChatMessage {
   createdAt: number;
   /** What this reply cost (assistant messages only; absent until stored). */
   usage?: MessageUsage;
-  /** Summarised reasoning the model did before answering, if any. */
+  /** Summarized reasoning the model did before answering, if any. */
   thinking?: string | null;
   /** How long it thought, in milliseconds. */
   thinkingMs?: number | null;
@@ -200,7 +200,7 @@ export interface Settings {
   mainModel: string;
   checkerModel: string;
   strictness: Strictness;
-  /** Problems below this importance aren't shown, summarised or sent to the model. */
+  /** Problems below this importance aren't shown, summarized or sent to the model. */
   minImportance: Importance;
   /**
    * Model that guesses each claim's accuracy before the web check: an OpenRouter id
@@ -265,7 +265,7 @@ export type StreamEvent =
   | { type: "key_status"; provider: Provider; ok: boolean; message?: string }
   | { type: "end" };
 
-/** A problem verdict that's important enough to show, summarise and feed back. */
+/** A problem verdict that's important enough to show, summarize and feed back. */
 export function isNotableProblem(c: Pick<Claim, "status" | "importance">, min: Importance): boolean {
   return CORRECTABLE_STATUSES.includes(c.status) && IMPORTANCE_RANK[c.importance ?? "moderate"] >= IMPORTANCE_RANK[min];
 }

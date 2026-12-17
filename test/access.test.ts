@@ -55,7 +55,7 @@ describe("claim access is scoped to the chat id", () => {
       reusedFrom: null,
       sources: [{ url: "https://example.org/e", title: "E", quote: "1889", stance: "contradicts", retrieved: true }],
     });
-    tape = installCassette({ mode: "replay", entries: [] });
+    tape = installCassette({ mode: "replay", entries: [anthropic.summary("unexpected summary")] });
   });
   after(() => tape.uninstall());
 
@@ -93,7 +93,31 @@ describe("claim access is scoped to the chat id", () => {
     assert.equal(res.status, 200);
     const events = await readEvents(res);
     assert.equal(ofType(events, "claim").length, 0);
+    assert.equal(ofType(events, "summary")[0].message.checkSummary, null);
     assert.equal(tape.served.length, 0);
+    assert.equal(tape.misses.length, 0, "no other chat's claims went into a summary request");
+  });
+
+  it("doesn't read or update a different chat's active message during either kind of re-check", async () => {
+    const active = chat(victimChat, [{ id: victimMessage, role: "assistant", content: "private answer" }]);
+    db.importChat(active.chat, active.messages);
+    db.setCheckSummary(victimMessage, "private summary");
+    const own = db.insertClaim({ ...db.getClaim(victimClaimId)!, chatId: attackerChat });
+    const collision = chat(attackerChat, [{ id: victimMessage, role: "assistant", content: "unrelated answer" }]);
+    const params = Promise.resolve({ id: own.id });
+    try {
+      const retry = await check(jsonRequest("/api/check", { ...collision, messageId: victimMessage, settings: {} }));
+      assert.equal(retry.status, 400);
+      for (const payload of [collision, chat(attackerChat)]) {
+        const res = await recheck(jsonRequest("/api/claims/" + own.id, payload), { params });
+        assert.equal(res.status, 400);
+      }
+      assert.equal(db.getMessage(victimMessage)!.checkSummary, "private summary");
+      assert.equal(db.getClaim(own.id)!.status, "pending");
+      assert.deepEqual(db.getMessages(attackerChat), []);
+    } finally {
+      db.deleteChat(victimChat);
+    }
   });
 
   it("POST /api/chat with a forged chat id gets no corrections from the real chat's claims", async () => {

@@ -29,7 +29,7 @@ export async function streamAnthropicReply(client: Anthropic, a: Omit<ReplyArgs,
     const reply = client.beta.messages.stream({
       model: a.model,
       max_tokens: 64000,
-      // Summarised reasoning, shown collapsed above the answer (the default omits it).
+      // Summarized reasoning, shown collapsed above the answer (the default omits it).
       thinking: { type: "adaptive", display: "summarized" },
       system: a.system,
       messages,

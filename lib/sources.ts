@@ -14,19 +14,23 @@ export { isHttpUrl, withTextFragment };
 /** Minimal HTML → text: drop scripts/styles/markup, decode common entities, keep word boundaries. */
 export function htmlToText(html: string): string {
   return html
-    .replace(/<(script|style|noscript|svg|template)\b[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
+    // A byte-limited fetch may stop inside a script or comment. Its contents aren't page wording.
+    .replace(/<!--[\s\S]*?(?:-->|$)|<svg(?=[\s/])[^<>]*\/>|<(script|style|noscript|svg|template)(?=[\s/>])[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
+    .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^<>]*>/gi, "\n")
+    .replace(/<[^<>]+>/g, " ")
     .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
     .replace(/&#0?39;|&apos;|&rsquo;|&lsquo;/g, "'")
     .replace(/&ldquo;|&rdquo;/g, '"')
     .replace(/&ndash;|&mdash;/g, "-")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#(\d+|x[\da-f]+);/gi, (_, n: string) => {
+      const code = /^x/i.test(n) ? parseInt(n.slice(1), 16) : Number(n);
+      if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return "\uFFFD";
+      return String.fromCodePoint(code);
+    })
+    .replace(/&amp;/g, "&")
     .replace(/[ \t\r\f\v]+/g, " ");
 }
 
@@ -53,8 +57,8 @@ async function pdfPages(bytes: Uint8Array): Promise<string[]> {
   return (Array.isArray(text) ? text : [text]).map((t) => t.replace(/(\p{L})-\s*\n\s*(\p{L})/gu, "$1$2"));
 }
 
-/** Recently read pages, oldest first, kept within `LIMITS.pageCacheChars` in total and 50 pages. */
-const pageCache = new Map<string, PageText | null>();
+/** Up to 50 pages within `LIMITS.pageCacheChars`. Transient failures expire sooner. */
+const pageCache = new Map<string, { text: PageText | null; expiresAt: number }>();
 let cachedChars = 0;
 const charsOf = (t: PageText | null) => (t ? t.pages.reduce((n, p) => n + p.length, 0) : 0);
 
@@ -62,15 +66,15 @@ function cachePage(url: string, text: PageText | null) {
   const size = charsOf(text);
   if (size > LIMITS.pageCacheChars) return;
   if (pageCache.has(url)) {
-    cachedChars -= charsOf(pageCache.get(url)!);
+    cachedChars -= charsOf(pageCache.get(url)!.text);
     pageCache.delete(url);
   }
   while (pageCache.size && (pageCache.size >= 50 || cachedChars + size > LIMITS.pageCacheChars)) {
     const [oldest, t] = pageCache.entries().next().value!;
-    cachedChars -= charsOf(t);
+    cachedChars -= charsOf(t.text);
     pageCache.delete(oldest);
   }
-  pageCache.set(url, text);
+  pageCache.set(url, { text, expiresAt: Date.now() + (text ? 5 * 60_000 : 30_000) });
   cachedChars += size;
 }
 
@@ -82,7 +86,8 @@ const reading = new Map<string, Promise<PageText | null>>();
 
 /** The page's text, or null if it can't be read. Only public http(s) hosts are fetched (lib/safeFetch.ts). */
 function fetchPageText(url: string): Promise<PageText | null> {
-  if (pageCache.has(url)) return Promise.resolve(pageCache.get(url)!);
+  const cached = pageCache.get(url);
+  if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.text);
   return reading.get(url) ?? startReading(url);
 }
 
@@ -115,7 +120,8 @@ async function readPage(url: string): Promise<PageText | null | typeof BUSY> {
     }
     const res = await safeFetchText(url, { headers });
     if (res.status < 200 || res.status >= 300) return null;
-    if (/text\/html|text\/plain/.test(res.contentType)) return { pages: [htmlToText(res.text)], pdf: false };
+    if (/text\/plain/i.test(res.contentType)) return { pages: [res.text], pdf: false };
+    if (/text\/html/i.test(res.contentType)) return { pages: [htmlToText(res.text)], pdf: false };
     if (/application\/pdf/.test(res.contentType)) {
       const bytes = await safeFetchBytes(url, { headers, maxBytes: LIMITS.pdfBytes, timeoutMs: 20000 });
       if (!bytes.truncated) return await pdf(bytes.bytes);

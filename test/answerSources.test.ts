@@ -11,6 +11,9 @@ useTempDb();
 import { POST as chatRoute } from "../app/api/chat/route";
 import { POST as recheck } from "../app/api/claims/[id]/route";
 import * as db from "../lib/db";
+import { createPipeline } from "../lib/factcheck";
+import { Llm } from "../lib/llm";
+import type { Claim } from "../lib/types";
 import { resolver } from "../lib/safeFetch";
 import { parseChat } from "../lib/session";
 import { isReusable, restsOnAnswerSources } from "../lib/types";
@@ -137,6 +140,52 @@ describe("the answer's own sources", () => {
     );
     assert.equal(restsOnAnswerSources(after), false, "the re-check found the date elsewhere");
     assert.deepEqual(db.getClaim(claim.id)!.answerSources, ["https://example.org/bridge", "https://b.example/x", "https://linked.example/span"]);
+  });
+
+  it("include citations that arrived after a claim was checked", async () => {
+    tape?.uninstall();
+    tape = installCassette({
+      mode: "replay",
+      entries: [
+        anthropic.extractor([{ quote: CITED.cited_text, claim: CITED.cited_text }]),
+        anthropic.verifier({
+          verdict: "supported",
+          confidence: 0.99,
+          sources: [{ url: "https://www.example.org/bridge/", title: CITED.title, quote: CITED.cited_text }],
+        }),
+      ],
+    });
+    let cited: string[] = [];
+    const checked: Claim[] = [];
+    const pipeline = createPipeline({
+      chatId: newId("chat"),
+      messageId: newId("msg"),
+      llm: new Llm({ anthropic: "sk-ant-test" }),
+      model: "claude-haiku-5-5",
+      strictness: "facts",
+      triage: { model: "", key: null, threshold: 1, auditRate: 0 },
+      userQuestion: "When did the bridge open?",
+      answerSources: () => cited,
+      emit: (c) => {
+        if (c.status !== "supported") return;
+        checked.push(c);
+        // Some providers only supply citations at the end of the stream.
+        cited = [CITED.url];
+      },
+    });
+    pipeline.addPassage(REPLY, 0, REPLY);
+    await pipeline.finish();
+    assert.equal(tape.misses.length, 0);
+    assert.equal(checked.length, 2, "the browser gets the corrected source attribution");
+    const [early, final] = checked;
+    assert.equal(restsOnAnswerSources(early), false);
+    assert.equal(restsOnAnswerSources(final), true);
+    assert.deepEqual(final.answerSources, [CITED.url]);
+    assert.equal(final.costUsd, early.costUsd);
+    assert.equal(final.sources[0].id, early.sources[0].id);
+    const stored = db.getClaim(early.id)!;
+    assert.deepEqual(stored, final);
+    assert.equal(isReusable(stored), false);
   });
 
   it("are only accepted on the assistant's messages", () => {

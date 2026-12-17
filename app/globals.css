@@ -1322,11 +1322,20 @@ mark.claim.is-active {
   background: currentColor;
 }
 .error,
+.storage-warning,
 .notice {
   font-size: var(--fs-sm);
   border-radius: var(--r);
   padding: 7px 12px;
   margin-bottom: 8px;
+}
+.storage-warning {
+  background: var(--red-hl);
+  color: var(--red-text);
+  line-height: 1.4;
+}
+.dialog__actions .storage-warning {
+  margin: 0 auto 0 0;
 }
 .error {
   display: flex;

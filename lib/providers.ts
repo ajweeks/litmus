@@ -1,4 +1,4 @@
-// Model providers: which API a model belongs to, and recognising a pasted API key.
+// Model providers: which API a model belongs to, and recognizing a pasted API key.
 // Shared by the browser (settings) and the server (routing), so nothing secret lives here.
 
 export type Provider =
@@ -52,7 +52,7 @@ export function candidateProviders(raw: string): Provider[] {
   return [];
 }
 
-/** The provider a key certainly belongs to, or null if it's ambiguous or unrecognised. */
+/** The provider a key certainly belongs to, or null if it's ambiguous or unrecognized. */
 export function detectProvider(raw: string): Provider | null {
   const c = candidateProviders(raw);
   return c.length === 1 ? c[0] : null;
@@ -75,7 +75,7 @@ export function keyProblem(raw: string): string | null {
 export const enabledKeys = (keys: ApiKeys, disabled: Provider[]): ApiKeys =>
   Object.fromEntries(Object.entries(keys).filter(([p, k]) => k && !disabled.includes(p as Provider)));
 
-/** The recognisable prefix of a key, the rest masked: "sk-ant-••••••••". */
+/** The recognizable prefix of a key, the rest masked: "sk-ant-••••••••". */
 export function maskKey(key: string): string {
   const prefix = key.match(/^(sk-(?:ant|or|proj|svcacct|admin)-|sk-|xai-|AIza|AQ\.)/)?.[0] ?? "";
   return `${prefix}${"•".repeat(8)}${key.slice(-4)}`;

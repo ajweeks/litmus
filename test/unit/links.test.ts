@@ -60,6 +60,11 @@ describe("answer sources", () => {
 
   it("keeps a bounded number", () => {
     const many = Array.from({ length: 100 }, (_, i) => `https://a.example/${i}`);
-    assert.equal(answerSources({ cited: many }).length, 40);
+    assert.deepEqual(urlsInText([many[0], many[0], many[1]].join(" ")), many.slice(0, 2));
+    function* citations() {
+      yield* many.slice(0, 40);
+      assert.fail("should stop reading after 40 distinct pages");
+    }
+    assert.deepEqual(answerSources({ cited: citations() }), many.slice(0, 40));
   });
 });

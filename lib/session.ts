@@ -20,8 +20,8 @@ export interface ChatPayload {
 const ROLES = ["user", "assistant", "system"];
 const KINDS = ["normal", "corrections", "correction_request"];
 
-/** A finite timestamp, or `fallback` for anything else (strings, NaN, Infinity). */
-const time = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : fallback);
+/** Only timestamps that the checker can format as a Date. */
+const time = (v: unknown, fallback: number) => (typeof v === "number" && v >= 0 && v <= 8.64e15 ? v : fallback);
 
 /** Validate the chat the browser sent; returns null if it's malformed. */
 export function parseChat(raw: unknown): ChatPayload | null {
@@ -99,8 +99,11 @@ export function beginChatWork(req: Request, p: ChatPayload): WorkSlot | Response
     release: () => {
       if (released) return;
       released = true;
-      releaseChat(p.chat.id);
-      slot.release();
+      try {
+        releaseChat(p.chat.id);
+      } finally {
+        slot.release();
+      }
     },
   };
 }

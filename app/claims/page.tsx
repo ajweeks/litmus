@@ -7,6 +7,7 @@ import type { ChatSummary, Claim, ClaimCategory, ClaimStatus, Importance } from 
 import { isReusable, restsOnAnswerSources } from "@/lib/types";
 import { Bold } from "@/components/Bold";
 import * as store from "@/lib/chatStore";
+import { useStorageWarning } from "@/lib/storageWarnings";
 import { fuzzyMatcher } from "@/lib/fuzzy";
 import { SAME_SOURCE, STATUS, formatCost, hostname, statusInfo } from "@/components/status";
 import { isHttpUrl, isSameSitePath, withTextFragment } from "@/lib/links";
@@ -65,6 +66,7 @@ function triageLabel(c: Claim): string | null {
 }
 
 export default function ClaimsPage() {
+  const storageWarning = useStorageWarning();
   const [claims, setClaims] = useState<Claim[] | null>(null);
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [f, setF] = useState<Filters>(EMPTY);
@@ -162,6 +164,7 @@ export default function ClaimsPage() {
         </div>
       </header>
 
+      {storageWarning && <div className="storage-warning" role="alert">{storageWarning}</div>}
       <div className="filters">
         <input
           type="search"

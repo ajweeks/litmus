@@ -65,7 +65,7 @@ To get more chat claims with questions, run `eval/conversations/generate.ts`. It
 
 **List** shows every case on one page, so you can scan them and flag bad ones: not a factual claim, too vague, meaningless without the question, a duplicate, or an answer that changes over time. Select a case with j/k, press **f** and pick a reason (1–5, or type your own), and **u** unflags. Flagged cases stay in `cases.json` with their reason, but runs skip them and reports leave them out, even if they were already run. Search with /, and filter by flagged, unlabelled or source.
 
-**Label one by one** shows a single case with links to search for it. Pick a verdict (keys 1–5). For an error, also pick how much it matters (q/w/e). *Minor* errors aren't shown to users, so they count as "should stay quiet". "Also accept" lists other verdicts you'd let the judge give, for judgement calls such as partially supported vs misleading. You can flag a case here too (x). Enter on a case in the list opens it here.
+**Label one by one** shows a single case with links to search for it. Pick a verdict (keys 1–5). For an error, also pick how much it matters (q/w/e). *Minor* errors aren't shown to users, so they count as "should stay quiet". "Also accept" lists other verdicts you'd let the judge give, for judgment calls such as partially supported vs misleading. You can flag a case here too (x). Enter on a case in the list opens it here.
 
 The app's earlier verdict and the old eval's label are hidden under **Show hints**. Opening it marks that label as not blind (`sawHints`), so you can tell those labels apart later. Label first, then check the hints if you want a second opinion.
 

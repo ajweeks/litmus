@@ -60,7 +60,8 @@ describe("parseSettings", () => {
 
 describe("isId", () => {
   it("accepts the ids the app mints and rejects short or odd ones", () => {
-    assert.ok(isId("chat_0123456789abcdef"));
+    assert.ok(isId("chat_0123456789abcdef")); // Existing chats
+    assert.ok(isId("chat_6acdc0ff233d40f697a9e85efa076315"));
     assert.ok(isId("clm_0123456789abcdef"));
     assert.ok(!isId("chat_1"));
     assert.ok(!isId("chat 0123456789abcdef"));
