@@ -12,15 +12,15 @@ LLMs are notorious for providing false information, often in a very convincing m
 2. Open **Settings** and paste an API key from a supported provider. litmus has no account or subscription: you pay your provider directly for what you use.
 3. Ask something.
 
-*Supported providers*: Anthropic, OpenAI, Google (Gemini), xAI, Mistral, DeepSeek, Alibaba (Qwen), Z.ai (GLM), OpenRouters
+*Supported providers*: Anthropic, OpenAI, Google (Gemini), xAI, Mistral, DeepSeek, Alibaba (Qwen), Z.ai (GLM) and OpenRouter. Triage can also use TypeSafe's Jev.
 
 ## How it works
 
-1. As each paragraph of the answer is generated, another LLM extracts the relevant claims for your question.
-2. If a decision model is enabled, it will give each claim a confidence. Claims below a certain confidence threshold are scheduled for checking.
-3. Each unique claim is then checked by the fact-checking LLM, via searching for reliable primary sources such as official records, papers and documentation. The result is then judged to be one of the following: supported, partly supported, misleading, refuted or unverifiable.
-4. Claims are stored in a databse so future checks can reuse the results.
-5. Discrepancies are displayed in the margin and by default included in the next message you send to the chat model so it can correct itself. Correct claims are by default not shown, but can be viewed by clicking on the "N supported" text at the bottom of the response.
+1. As each paragraph of the answer is generated, another LLM extracts the claims that matter for your question.
+2. Optionally, a decision model can estimate how likely each claim is to be accurate, and only the doubtful ones are checked.
+3. Each claim is checked by the fact-checking LLM, which searches for reliable primary sources such as official records, papers and documentation. It's given the pages the answer itself cited and looks for *other* sources first, since re-reading the page the answer got wrong proves nothing. The verdict is one of: supported, partly supported, misleading, refuted or unverifiable. A verdict that rests only on the answer's own source is labelled "same source".
+4. Verdicts are stored in a database so later checks of the same claim can reuse them, but only confident ones backed by a real search and an independent source.
+5. Discrepancies are shown in the margin, next to the highlighted text, and by default sent with your next message so the chat model can correct itself (or straight away, with the button under the reply). Claims that checked out are hidden by default; click "N supported" under the response to see them.
 
 ## Settings worth knowing
 
@@ -29,6 +29,14 @@ LLMs are notorious for providing false information, often in a very convincing m
     2. Also include opinions stated as settled fact
     3. Full critique, including misleading framing and nitpicks
 - **Show everything**: whether to display all claims, not only the disputed ones
+- **Queue corrections for the next message**: turn off to send corrections only when you press the button
+
+## Other things you can do
+
+- **Agree or disagree with a verdict** with the thumbs on a margin note (shown on hover). Votes help find the checker's mistakes.
+- **Re-check** a claim from its margin note, for instance after changing the fact-checking model, or retry an answer whose check failed.
+- **Open the claims page** for a claim's full record: its sources, the answer's own sources and the triage scores.
+- **Send feedback** (bug reports and suggestions) from the Feedback button.
 
 ## Your data
 
@@ -39,7 +47,7 @@ LLMs are notorious for providing false information, often in a very convincing m
 
 ## Limitations
 
-The fact-checker model can also make mistakes, miss an important detail. Double checking the sources and keeping a critical eye is key.
+The fact-checker model can also make mistakes or miss an important detail. Double checking the sources and keeping a critical eye is key.
 
 ## Running it yourself, and how it works
 
